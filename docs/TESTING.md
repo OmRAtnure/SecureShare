@@ -1,6 +1,22 @@
 # Tests and measured results
 
-On 7 December 2026, using Windows 11 25H2, Python 3.12.16 and Node 24.16.0:
+## Hosted integration run
+
+**3 passed, 22 deselected, 2 dependency deprecation warnings in 108.86 seconds.** Only the live tests were selected. FastAPI's in-process test client called the application with its real Neon, Pinata and web3.py adapters. A separate request to the running Uvicorn listener returned HTTP 200 from `/ready` with all four checks satisfied.
+
+| Live check | Evidence |
+|---|---|
+| Neon PostgreSQL | Alembic upgraded to head and found no schema drift. The test queried the database, loaded a persisted user/key relationship, confirmed unique and foreign-key violations, and rolled back its fixture. The workflow found all nine application tables. |
+| Pinata | An independently encrypted dummy payload was uploaded to public IPFS and retrieved by CID with a matching SHA-256. The configured dashboard hostname resolved through the HTTPS gateway with its access token empty. |
+| End-to-end file | AES-256-GCM produced 1,260,016 bytes including its tag. Neon recorded two ordered chunks of 1,048,576 and 211,440 bytes with distinct CIDs and Pinata pin IDs. The CIDs matched the signed manifest. Its canonical SHA-256 matched the stored commitment. The existing Hardhat registry on chain 31337 confirmed the transaction and the receipt block matched Neon. |
+| Identity and sharing | Two dummy users registered and authenticated. Invalid passwords, a pre-grant download and a non-owner share were rejected. Both owner and recipient recovered the original 1,260,000 bytes through their ML-KEM envelopes. Revocation denied the subsequent recipient download, deactivated the grant and removed the recipient envelope. |
+| Integrity | Independently changing the stored ML-DSA signature and a chunk metadata digest caused HTTP 409. Each change was restored, and final verification succeeded. A repeated upload ID also returned 409. |
+
+The earlier mocked tests cover provider failure injection and altered ciphertext returned by a simulated gateway. The live tamper checks modify only the dummy file's Neon records. The test leaves its dummy pins, application records and local chain transaction available for inspection.
+
+## Initial setup run
+
+The initial setup run used Windows 11 25H2, Python 3.12.16 and Node 24.16.0 on 7 December 2026.
 
 | Check | Observed result |
 |---|---|
@@ -34,15 +50,14 @@ For offline unit and mocked tests, omit `RUN_LOCAL_CHAIN`. To inspect the migrat
 
 ## Run against hosted test accounts
 
-Configure `backend/.env` using the root README. Use a disposable Neon branch. The live tests create the schema, users, audit records, pins and local chain entries. The full scenario also temporarily changes a test chunk's stored digest to demonstrate rejection and restores it. Test records and pins remain for inspection.
+Use the existing configured `backend/.env` and running Hardhat registry. Run against a test Neon branch and Pinata account. The tests apply pending migrations and create dummy users, pins, metadata and a local chain entry. The full scenario independently modifies a test signature and a chunk digest, restoring each after its rejection check. The dummy records and pins remain for inspection.
 
 ```powershell
 Set-Location E:\BE_final_year_Project\backend
 $env:RUN_LIVE_DB = '1'
 $env:RUN_LIVE_PINATA = '1'
 $env:RUN_LIVE = '1'
-$env:CHUNK_SIZE_MB = '1'
-..\.venv\Scripts\python.exe -m pytest -q -m live -rs
+..\.venv\Scripts\python.exe -m pytest -q -m live -rs --tb=no -p no:logging
 ```
 
 To check one provider independently, set only its corresponding switch. The Pinata transport uses the [documented v3 multipart endpoint](https://docs.pinata.cloud/api-reference/endpoint/upload-a-file) and the [gateway access header](https://docs.pinata.cloud/gateways/gateway-access-controls). The database URL comes from the [Neon Connect dialog](https://neon.com/docs/connect/connect-from-any-app).
