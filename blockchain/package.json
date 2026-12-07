@@ -1,0 +1,13 @@
+{
+  "name": "be-integrity-registry",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "compile": "hardhat compile",
+    "node": "node scripts/node.mjs",
+    "deploy": "node scripts/deploy.mjs",
+    "test": "hardhat compile && node --test test/registry.test.mjs"
+  },
+  "devDependencies": {"hardhat": "^3.1.0", "ethers": "^6.15.0", "solc": "0.8.28"}
+}
