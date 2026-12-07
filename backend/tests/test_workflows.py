@@ -222,7 +222,7 @@ def test_http_workflow_with_real_web3_and_mocked_neon_pinata(harness, monkeypatc
 
 @pytest.mark.live
 @pytest.mark.skipif(os.getenv("RUN_LIVE") != "1", reason="set RUN_LIVE=1 with disposable Neon and Pinata credentials")
-def test_live_neon_pinata_and_hardhat():
+def test_live_neon_pinata_and_hardhat(monkeypatch):
     from alembic import command
     from alembic.config import Config
     from sqlalchemy import inspect, select
@@ -232,16 +232,31 @@ def test_live_neon_pinata_and_hardhat():
     from app.models.tables import Base
     from uuid import UUID
 
+    # Exercise ordering across a chunk boundary even with the default 5 MiB configuration.
+    monkeypatch.setenv("CHUNK_SIZE_MB", "1")
     cfg = Config(str(BACKEND / "alembic.ini"))
     command.upgrade(cfg, "head")
     command.check(cfg)
     assert set(Base.metadata.tables) <= set(inspect(engine()).get_table_names())
     with TestClient(app) as client:
         assert client.get("/ready").status_code == 200
-        path, owner, _ = roundtrip(client)
+        path, owner, data = roundtrip(client)
         fid = UUID(path.rsplit("/", 1)[1])
         with Session(engine()) as db:
-            chunk = db.scalar(select(Chunk).where(Chunk.file_id == fid).order_by(Chunk.position))
+            chunks = db.scalars(select(Chunk).where(Chunk.file_id == fid).order_by(Chunk.position)).all()
+            assert [row.position for row in chunks] == [0, 1]
+            assert [row.size for row in chunks] == [1048576, len(data) + 16 - 1048576]
+            assert len({row.cid for row in chunks}) == 2 and all(row.pin_id for row in chunks)
+            manifest = db.scalars(select(Manifest).where(Manifest.file_id == fid)).one()
+            assert [entry["cid"] for entry in manifest.document["chunks"]] == [row.cid for row in chunks]
+            assert c.digest(c.canonical(manifest.document)) == manifest.commitment
+            record = db.scalars(select(ChainRecord).where(ChainRecord.file_id == fid)).one()
+            assert record.status == "CONFIRMED" and Registry().receipt(record.tx_hash) == record.block_number
+            grant = db.scalars(select(Permission).where(Permission.file_id == fid)).one()
+            assert not grant.active
+            remaining = db.scalars(select(Envelope).where(Envelope.file_id == fid)).one()
+            assert remaining.recipient_id == db.get(File, fid).owner_id
+            chunk = chunks[0]
             original = chunk.digest
             try:
                 chunk.digest = "0" * 64

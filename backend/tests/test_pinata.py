@@ -3,6 +3,16 @@ import pytest
 
 from app.services.storage.pinata import Pinata, StorageError, UPLOAD_URL
 from app.crypto import primitives as c
+from app.core.config import ConfigurationError, gateway_url
+
+
+def test_dashboard_gateway_hostname(monkeypatch):
+    monkeypatch.setenv("PINATA_GATEWAY_URL", "demo-gateway.mypinata.cloud/")
+    assert gateway_url() == "https://demo-gateway.mypinata.cloud"
+    for invalid in ("http://demo-gateway.mypinata.cloud", "bad.example", "user@demo-gateway.mypinata.cloud"):
+        monkeypatch.setenv("PINATA_GATEWAY_URL", invalid)
+        with pytest.raises(ConfigurationError):
+            gateway_url()
 
 
 def test_mocked_pinata_v3_transport(monkeypatch):

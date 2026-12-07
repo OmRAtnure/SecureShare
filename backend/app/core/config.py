@@ -1,5 +1,6 @@
 import base64
 import os
+import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -68,7 +69,10 @@ def sizes():
 
 
 def gateway_url():
-    url = urlsplit(required("PINATA_GATEWAY_URL"))
+    value = required("PINATA_GATEWAY_URL")
+    if re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.mypinata\.cloud/?", value, re.I):
+        value = "https://" + value
+    url = urlsplit(value)
     if (url.scheme != "https" or not url.hostname or url.username or url.password
             or url.query or url.fragment or url.path.strip("/")):
         raise ConfigurationError("Configure an HTTPS Pinata gateway origin")
