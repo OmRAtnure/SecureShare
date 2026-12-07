@@ -1,0 +1,52 @@
+import io
+import os
+from uuid import uuid4
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.config import BACKEND
+from app.database.session import engine
+from app.models.tables import Base, File, User
+from app.services.security import keys
+
+
+def test_initial_migration_offline():
+    output = io.StringIO()
+    cfg = Config(str(BACKEND / "alembic.ini"), output_buffer=output)
+    command.upgrade(cfg, "head", sql=True)
+    sql = output.getvalue()
+    for name in Base.metadata.tables:
+        assert f"CREATE TABLE {name} (" in sql
+    assert "FOREIGN KEY(key_id, recipient_id)" in sql
+    assert "UNIQUE (file_id, position)" in sql
+    assert "JSONB" in sql and "BYTEA" in sql
+
+
+@pytest.mark.live
+@pytest.mark.skipif(os.getenv("RUN_LIVE_DB") != "1", reason="set RUN_LIVE_DB=1 with a disposable Neon branch")
+def test_live_neon_schema_constraints_and_relationships():
+    cfg = Config(str(BACKEND / "alembic.ini"))
+    command.upgrade(cfg, "head")
+    command.check(cfg)
+    with Session(engine()) as db:
+        assert db.scalar(text("SELECT 1")) == 1
+        uid = uuid4()
+        user = User(id=uid, username=uid.hex, password_hash="test-fixture-unused")
+        user.keys = keys.generate(uid)
+        db.add(user)
+        db.flush()
+        db.expire_all()
+        assert db.get(User, uid).keys.user_id == uid
+        with pytest.raises(IntegrityError), db.begin_nested():
+            db.add(User(username=uid.hex, password_hash="test-fixture-unused"))
+            db.flush()
+        with pytest.raises(IntegrityError), db.begin_nested():
+            db.add(File(owner_id=uuid4(), name="fk", status="PENDING"))
+            db.flush()
+        db.rollback()
+        assert db.get(User, uid) is None

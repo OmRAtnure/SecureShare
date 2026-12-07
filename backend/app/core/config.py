@@ -1,6 +1,5 @@
 import base64
 import os
-from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -28,6 +27,7 @@ def database_url():
         if (url.get_backend_name() != "postgresql" or not url.host
                 or not url.host.endswith(".neon.tech") or not url.database
                 or not url.password or not url.username
+                or set(url.query) - {"sslmode", "channel_binding"}
                 or url.query.get("sslmode") not in ("require", "verify-full")):
             raise ValueError()
         return url.set(drivername="postgresql+psycopg")

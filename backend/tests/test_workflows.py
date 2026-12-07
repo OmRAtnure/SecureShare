@@ -1,0 +1,254 @@
+"""HTTP workflow harness. Neon writes and Pinata transport are test doubles here."""
+import base64
+import os
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.exc import IntegrityError
+
+from app.crypto import primitives as c
+from app.database.session import session
+from app.main import app
+from app.models.tables import Audit, ChainRecord, Chunk, Envelope, File, Manifest, Permission, User
+from app.services import files
+from app.services.blockchain.registry import Registry
+from app.services.storage.pinata import StorageError
+
+
+class Rows:
+    """Minimal object store for exercising API orchestration without hosted credentials."""
+    def __init__(self):
+        self.rows = []
+        self.states = []
+
+    def one(self, model, **filters):
+        return next((r for r in self.rows if isinstance(r, model) and all(
+            getattr(r, k) == v for k, v in filters.items())), None)
+
+    def get(self, model, key):
+        return self.one(model, id=key)
+
+    def scalar(self, stmt):
+        # Only the access() primary key query goes through this path.
+        params = stmt.compile().params
+        assert stmt.column_descriptions[0]["entity"] is File and len(params) == 1
+        return self.get(File, next(iter(params.values())))
+
+    def add(self, row):
+        if isinstance(row, File) and self.get(File, row.id):
+            self.duplicate = True
+            return
+        row.id = row.id or uuid4()
+        row.created_at = datetime.now(UTC)
+        if isinstance(row, File):
+            row.verification = "UNCHECKED"
+            row.size = 0
+        if isinstance(row, Chunk):
+            self.get(File, row.file_id).chunks.append(row)
+        self.rows.append(row)
+
+    def delete(self, row):
+        self.rows.remove(row)
+
+    def flush(self):
+        pass
+
+    def rollback(self):
+        pass
+
+    def commit(self):
+        if getattr(self, "duplicate", False):
+            self.duplicate = False
+            raise IntegrityError(None, None, Exception())
+        self.states.extend(r.status for r in self.rows if isinstance(r, File))
+
+
+class Pins:
+    def __init__(self):
+        self.data = {}
+        self.fail_index = None
+
+    def upload(self, data, file_id, index):
+        if index == self.fail_index:
+            raise StorageError("simulated pin failure")
+        cid = c.digest(data)
+        self.data[cid] = data
+        return cid, str(uuid4())
+
+    def read(self, cid, size):
+        return self.data[cid]
+
+
+class SimulatedRegistry:
+    address = "test-registry"
+    chain_id = 31337
+
+    def __init__(self):
+        self.commitments = {}
+
+    def check(self):
+        pass
+
+    def prepare(self, fid, version, digest):
+        return SimpleNamespace(hash=os.urandom(32), payload=(fid, version, digest))
+
+    def send(self, signed):
+        fid, version, digest = signed.payload
+        self.commitments[fid, version] = digest
+
+    def receipt(self, tx_hash):
+        return 123
+
+    def verify(self, fid, version, digest):
+        return self.commitments.get((fid, version)) == digest
+
+
+def account(client):
+    username = uuid4().hex
+    password = uuid4().hex
+    reg = client.post("/api/v1/auth/register", json={"username": username, "password": password})
+    assert reg.status_code == 201, reg.status_code
+    form = {"username": username, "password": password}
+    assert client.post("/api/v1/auth/login", data={**form, "password": "wrong"}).status_code == 401
+    login = client.post("/api/v1/auth/login", data=form)
+    assert login.status_code == 200
+    auth = {"Authorization": "Bearer " + login.json()["access_token"]}
+    assert client.get("/api/v1/auth/me", headers=auth).json() == reg.json()
+    return reg.json()["id"], auth
+
+
+@pytest.fixture
+def harness(monkeypatch):
+    db, pins, chain = Rows(), Pins(), SimulatedRegistry()
+    monkeypatch.setenv("KEY_PROTECTION_KEY", base64.b64encode(os.urandom(32)).decode())
+    monkeypatch.setenv("JWT_SECRET_KEY", os.urandom(32).hex())
+    monkeypatch.setenv("CHUNK_SIZE_MB", "1")
+    monkeypatch.setattr(files, "Pinata", lambda client: pins)
+    monkeypatch.setattr(files, "Registry", lambda: chain)
+    monkeypatch.setattr(files, "one", lambda db, model, **kw: db.one(model, **kw))
+    app.dependency_overrides[session] = lambda: db
+    try:
+        with TestClient(app) as client:
+            yield client, db, pins, chain
+    finally:
+        app.dependency_overrides.clear()
+
+
+def roundtrip(client):
+    _, owner = account(client)
+    recipient, guest = account(client)
+    data = b"BE file verification\x00" * 60000
+    upload_id = {"Idempotency-Key": str(uuid4()), **owner}
+    params = {"file": ("../sample.bin", data, "application/octet-stream")}
+    response = client.post("/api/v1/files/upload", files=params, headers=upload_id)
+    assert response.status_code == 201, response.text
+    result = response.json()
+    assert result["status"] == "COMPLETED" and result["size"] == len(data) and result["name"] == "sample.bin"
+    path = "/api/v1/files/" + result["id"]
+    assert client.post("/api/v1/files/upload", files=params, headers=upload_id).status_code == 409
+    assert client.get(path + "/download", headers=guest).status_code == 404
+    assert client.post(path + "/share", json={"recipient_id": recipient}, headers=guest).status_code == 404
+    assert client.get(path + "/download", headers=owner).content == data
+    assert client.post(path + "/share", json={"recipient_id": recipient}, headers=owner).status_code == 200
+    assert client.get(path + "/download", headers=guest).content == data
+    assert client.post(path + "/verify", headers=guest).json() == {"verification": "VERIFIED"}
+    assert client.get(path + "/integrity", headers=guest).json()["block"] >= 1
+    assert client.delete(path + "/share/" + recipient, headers=owner).status_code == 204
+    assert client.get(path + "/download", headers=guest).status_code == 404
+    return path, owner, data
+
+
+def test_mocked_http_workflow_and_tamper(harness):
+    client, db, pins, chain = harness
+    path, owner, data = roundtrip(client)
+    file = db.one(File)
+    assert len(file.chunks) == 2 and len(pins.data) == 2
+    assert all(data[:256] not in ciphertext for ciphertext in pins.data.values())
+    assert any(isinstance(r, Audit) and r.action == "DOWNLOAD" and r.outcome == "DENIED" for r in db.rows)
+    assert db.one(Permission).active is False and len([r for r in db.rows if isinstance(r, Envelope)]) == 1
+    doc = db.one(Manifest).document
+    doc["version"] += 1
+    assert client.get(path + "/download", headers=owner).status_code == 409
+    doc["version"] -= 1
+    chain.commitments[file.id, 1] = "0" * 64
+    assert client.get(path + "/download", headers=owner).status_code == 409
+    chain.commitments[file.id, 1] = db.one(Manifest).commitment
+    cid = file.chunks[1].cid
+    raw = bytearray(pins.data[cid])
+    raw[-1] ^= 1
+    pins.data[cid] = bytes(raw)
+    response = client.get(path + "/download", headers=owner)
+    assert response.status_code == 409 and data[:256] not in response.content
+    assert db.one(File).verification == "FAILED"
+
+
+def test_mocked_partial_pin_failure(harness):
+    client, db, pins, chain = harness
+    _, owner = account(client)
+    pins.fail_index = 1
+    r = client.post("/api/v1/files/upload", files={"file": ("partial", os.urandom(1048577))}, headers=owner)
+    assert r.status_code == 503
+    assert len(pins.data) == 1 and len(db.one(File).chunks) == 1
+    assert db.one(File).status == "CLEANUP_PENDING" and "COMPLETED" not in db.states
+    assert db.one(ChainRecord) is None
+    assert client.get("/api/v1/files/" + str(db.one(File).id) + "/download", headers=owner).status_code == 409
+
+
+def test_mocked_unconfirmed_transaction(harness, monkeypatch):
+    client, db, _, chain = harness
+    _, owner = account(client)
+
+    def timeout(tx_hash):
+        raise TimeoutError()
+
+    monkeypatch.setattr(chain, "receipt", timeout)
+    r = client.post("/api/v1/files/upload", files={"file": ("x", b"test")}, headers=owner)
+    assert r.status_code == 503 and db.one(ChainRecord).status == "SUBMITTING"
+    assert "COMPLETED" not in db.states
+
+
+@pytest.mark.chain
+@pytest.mark.skipif(os.getenv("RUN_LOCAL_CHAIN") != "1", reason="set RUN_LOCAL_CHAIN=1 for live local RPC")
+def test_http_workflow_with_real_web3_and_mocked_neon_pinata(harness, monkeypatch):
+    client, db, _, _ = harness
+    monkeypatch.setattr(files, "Registry", Registry)
+    roundtrip(client)
+    record = db.one(ChainRecord)
+    assert Registry().receipt(record.tx_hash) == record.block_number
+
+
+@pytest.mark.live
+@pytest.mark.skipif(os.getenv("RUN_LIVE") != "1", reason="set RUN_LIVE=1 with disposable Neon and Pinata credentials")
+def test_live_neon_pinata_and_hardhat():
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import inspect, select
+    from sqlalchemy.orm import Session
+    from app.core.config import BACKEND
+    from app.database.session import engine
+    from app.models.tables import Base
+    from uuid import UUID
+
+    cfg = Config(str(BACKEND / "alembic.ini"))
+    command.upgrade(cfg, "head")
+    command.check(cfg)
+    assert set(Base.metadata.tables) <= set(inspect(engine()).get_table_names())
+    with TestClient(app) as client:
+        assert client.get("/ready").status_code == 200
+        path, owner, _ = roundtrip(client)
+        fid = UUID(path.rsplit("/", 1)[1])
+        with Session(engine()) as db:
+            chunk = db.scalar(select(Chunk).where(Chunk.file_id == fid).order_by(Chunk.position))
+            original = chunk.digest
+            try:
+                chunk.digest = "0" * 64
+                db.commit()
+                assert client.get(path + "/download", headers=owner).status_code == 409
+            finally:
+                chunk.digest = original
+                db.commit()
+        assert client.post(path + "/verify", headers=owner).status_code == 200
+        assert client.get("/api/v1/audit", headers=owner).status_code == 200

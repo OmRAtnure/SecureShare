@@ -14,10 +14,10 @@ from web3 import Web3
 
 from app.core.config import sizes
 from app.crypto import primitives as c
-from app.models.tables import Audit, ChainRecord, Chunk, Envelope, File, Manifest, Permission
+from app.models.tables import Audit, ChainRecord, Chunk, Envelope, File, Manifest, Permission, User
 from app.services.blockchain.registry import Registry
 from app.services.security.keys import make_envelope, recover, signing_key
-from app.services.storage.pinata import Pinata, StorageError
+from app.services.storage.pinata import Pinata
 
 writer_lock = Lock()
 
@@ -172,8 +172,6 @@ def reconstruct(doc, file, storage, target):
 
 
 def verified_copy(db, file, user, action):
-    from app.models.tables import User
-
     plain = TemporaryFile()
     try:
         owner = db.get(User, file.owner_id)

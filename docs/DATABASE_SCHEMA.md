@@ -1,0 +1,19 @@
+# Neon schema
+
+Alembic revision `0001_initial` creates nine application tables. Every row has a UUID primary key and timezone-aware creation and update timestamps. SQLAlchemy sets the update timestamp on ORM changes. PostgreSQL enforces references and uniqueness.
+
+| Table | Data and relationships |
+|---|---|
+| users | Unique normalized username and Argon2id password hash |
+| user_crypto_keys | One suite-versioned key set per user, public keys and AES-GCM-protected private key blobs |
+| files | Owner foreign key, safe display name, version, size, upload and last verification states |
+| file_chunks | File ID, unique per-file position, Pinata file ID, CID, ciphertext length and SHA-256 |
+| file_manifests | One JSONB manifest per file, signer key reference, canonical SHA-256 and ML-DSA signature |
+| key_envelopes | One per file and recipient, ML-KEM encapsulation, authenticated wrapped DEK and suite version. Composite FK binds the key to its recipient. |
+| access_permissions | Unique file/recipient grant with active flag. Revocation retains the inactive row. |
+| audit_logs | Actor, optional file, event, outcome and time. API reads are actor-scoped. |
+| blockchain_records | One per file, unique signed transaction hash, contract, chain ID, block and submission status |
+
+Application uploads currently create version 1 for a new UUID. The contract accepts additional consecutive versions. Supporting content revisions through the API would require a revision table or equivalent migration. Chunk order, owners, recipients, file status and audit lookups have indexes or uniqueness constraints.
+
+Use `alembic upgrade head` from `backend`. `alembic upgrade head --sql` generates PostgreSQL DDL offline. The live database test applies the revision to a disposable Neon branch and checks constraints and relationships.

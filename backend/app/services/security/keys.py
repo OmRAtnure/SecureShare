@@ -1,4 +1,3 @@
-import hmac
 from uuid import uuid4
 
 from app.core.config import custody_key

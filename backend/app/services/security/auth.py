@@ -3,7 +3,6 @@ from uuid import UUID
 
 import jwt
 from argon2 import PasswordHasher, Type
-from argon2.exceptions import VerificationError
 from fastapi import Depends, HTTPException
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
