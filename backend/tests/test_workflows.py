@@ -1,4 +1,4 @@
-"""HTTP workflow harness. Neon writes and Pinata transport are test doubles here."""
+"""FastAPI file workflows with isolated fixtures and an opt-in hosted integration test."""
 import base64
 import os
 from datetime import UTC, datetime
@@ -250,6 +250,16 @@ def test_live_neon_pinata_and_hardhat(monkeypatch):
             manifest = db.scalars(select(Manifest).where(Manifest.file_id == fid)).one()
             assert [entry["cid"] for entry in manifest.document["chunks"]] == [row.cid for row in chunks]
             assert c.digest(c.canonical(manifest.document)) == manifest.commitment
+            # Change only the signature. The original document and its anchored hash still match.
+            signature = manifest.signature
+            try:
+                manifest.signature = bytes([signature[0] ^ 1]) + signature[1:]
+                db.commit()
+                denied = client.get(path + "/download", headers=owner)
+                assert denied.status_code == 409 and data[:256] not in denied.content
+            finally:
+                manifest.signature = signature
+                db.commit()
             record = db.scalars(select(ChainRecord).where(ChainRecord.file_id == fid)).one()
             assert record.status == "CONFIRMED" and Registry().receipt(record.tx_hash) == record.block_number
             grant = db.scalars(select(Permission).where(Permission.file_id == fid)).one()
