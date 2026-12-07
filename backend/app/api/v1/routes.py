@@ -1,0 +1,173 @@
+from typing import Annotated
+from urllib.parse import quote
+from uuid import UUID, uuid4
+
+from argon2.exceptions import VerificationError
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, UploadFile
+from fastapi.responses import StreamingResponse
+from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy import exists, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+from starlette.background import BackgroundTask
+
+from app.core.config import sizes
+from app.database.session import session
+from app.models.tables import Audit, ChainRecord, Envelope, File, Manifest, Permission, User
+from app.schemas.api import AuditView, FileView, PermissionView, Registration, Share, Token, UserView
+from app.services import files
+from app.services.security import auth, keys
+
+router = APIRouter(prefix="/api/v1")
+DB = Annotated[Session, Depends(session)]
+Actor = Annotated[User, Depends(auth.current_user)]
+PageSize = Annotated[int, Query(ge=1, le=200)]
+Offset = Annotated[int, Query(ge=0)]
+# Equalize password verification work for unknown usernames.
+DUMMY_HASH = auth.passwords.hash(str(uuid4()))
+
+
+@router.post("/auth/register", response_model=UserView, status_code=201)
+def register(body: Registration, db: DB):
+    user = User(id=uuid4(), username=body.username.lower(),
+                password_hash=auth.passwords.hash(body.password.get_secret_value()))
+    user.keys = keys.generate(user.id)
+    db.add(user)
+    try:
+        db.flush()
+        files.audit(db, user, None, "REGISTER", "SUCCESS")
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Username unavailable") from None
+    return user
+
+
+@router.post("/auth/login", response_model=Token)
+def login(form: Annotated[OAuth2PasswordRequestForm, Depends()], db: DB):
+    user = files.one(db, User, username=form.username.lower())
+    try:
+        if len(form.password) > 128:
+            raise VerificationError()
+        auth.passwords.verify(user.password_hash if user else DUMMY_HASH, form.password)
+    except VerificationError:
+        if user:
+            files.audit(db, user, None, "LOGIN", "DENIED")
+            db.commit()
+        raise HTTPException(401, "Invalid credentials") from None
+    if not user:
+        raise HTTPException(401, "Invalid credentials")
+    token = auth.issue(user.id)
+    files.audit(db, user, None, "LOGIN", "SUCCESS")
+    db.commit()
+    return Token(access_token=token)
+
+
+@router.get("/auth/me", response_model=UserView)
+def me(user: Actor):
+    return user
+
+
+@router.post("/files/upload", response_model=FileView, status_code=201)
+def upload(file: UploadFile, db: DB, user: Actor,
+           idempotency_key: Annotated[UUID | None, Header()] = None):
+    if file.size is not None and file.size > sizes()[0]:
+        raise HTTPException(413, "File too large")
+    return files.upload(db, user, file.filename, file.file, idempotency_key)
+
+
+@router.get("/files", response_model=list[FileView])
+def list_files(db: DB, user: Actor, limit: PageSize = 50, offset: Offset = 0):
+    allowed = exists().where(Permission.file_id == File.id, Permission.recipient_id == user.id,
+                             Permission.active.is_(True), File.status == "COMPLETED")
+    return db.scalars(select(File).where(or_(File.owner_id == user.id, allowed))
+                      .order_by(File.created_at.desc(), File.id).offset(offset).limit(limit)).all()
+
+
+@router.get("/files/{file_id}", response_model=FileView)
+def detail(file_id: UUID, db: DB, user: Actor):
+    return files.access(db, file_id, user, completed=False)
+
+
+@router.get("/files/{file_id}/download")
+def download(file_id: UUID, db: DB, user: Actor):
+    file = files.access(db, file_id, user, lock=True, action="DOWNLOAD")
+    plain = files.verified_copy(db, file, user, "DOWNLOAD")
+
+    def blocks():
+        try:
+            while block := plain.read(262144):
+                yield block
+        finally:
+            plain.close()
+    return StreamingResponse(blocks(), media_type="application/octet-stream", background=BackgroundTask(plain.close),
+                             headers={"Content-Disposition": "attachment; filename*=UTF-8''" + quote(file.name, safe=""),
+                                      "Cache-Control": "no-store", "Content-Length": str(file.size)})
+
+
+@router.post("/files/{file_id}/verify")
+def verify(file_id: UUID, db: DB, user: Actor):
+    file = files.access(db, file_id, user, lock=True, action="VERIFY")
+    files.verified_copy(db, file, user, "VERIFY").close()
+    return {"verification": file.verification}
+
+
+@router.get("/files/{file_id}/integrity")
+def integrity(file_id: UUID, db: DB, user: Actor):
+    file = files.access(db, file_id, user)
+    manifest = files.one(db, Manifest, file_id=file.id)
+    record = files.one(db, ChainRecord, file_id=file.id)
+    if not manifest or not record:
+        raise HTTPException(409, "Missing integrity records")
+    return {"last_verification": file.verification, "manifest_sha256": manifest.commitment,
+            "transaction": record.tx_hash, "block": record.block_number, "contract": record.contract,
+            "chain_id": record.chain_id}
+
+
+@router.post("/files/{file_id}/share", response_model=PermissionView)
+def share(file_id: UUID, body: Share, db: DB, user: Actor):
+    file = files.access(db, file_id, user, owner=True, lock=True, action="SHARE")
+    recipient = db.get(User, body.recipient_id)
+    if not recipient or recipient.id == user.id:
+        raise HTTPException(422, "Choose a registered recipient other than the owner")
+    grant = files.one(db, Permission, file_id=file.id, recipient_id=recipient.id)
+    if grant and grant.active:
+        return grant
+    env = files.one(db, Envelope, file_id=file.id, recipient_id=user.id)
+    dek = keys.recover(file, user.keys, env)
+    db.add(keys.make_envelope(file, recipient.keys, dek))
+    if grant is None:
+        grant = Permission(file_id=file.id, recipient_id=recipient.id)
+        db.add(grant)
+    grant.active = True
+    files.audit(db, user, file, "SHARE", "SUCCESS")
+    db.commit()
+    return grant
+
+
+@router.get("/files/{file_id}/permissions", response_model=list[PermissionView])
+def permissions(file_id: UUID, db: DB, user: Actor):
+    file = files.access(db, file_id, user, owner=True)
+    return db.scalars(select(Permission).where(Permission.file_id == file.id)).all()
+
+
+@router.delete("/files/{file_id}/share/{recipient_id}", status_code=204)
+def revoke(file_id: UUID, recipient_id: UUID, db: DB, user: Actor):
+    file = files.access(db, file_id, user, owner=True, lock=True, action="REVOKE")
+    grant = files.one(db, Permission, file_id=file.id, recipient_id=recipient_id)
+    if not grant:
+        raise HTTPException(404, "Permission unavailable")
+    if grant.active:
+        grant.active = False
+        env = files.one(db, Envelope, file_id=file.id, recipient_id=recipient_id)
+        if env:
+            db.delete(env)
+        files.audit(db, user, file, "REVOKE", "SUCCESS")
+        db.commit()
+    return Response(status_code=204)
+
+
+@router.get("/audit", response_model=list[AuditView])
+def audit_log(db: DB, user: Actor, limit: PageSize = 50, offset: Offset = 0):
+    return db.scalars(select(Audit).where(Audit.actor_id == user.id).order_by(
+        Audit.created_at.desc(), Audit.id).offset(offset).limit(limit)).all()
