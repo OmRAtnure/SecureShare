@@ -2,7 +2,7 @@ import os
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import jwt
 import pytest
@@ -49,14 +49,14 @@ def test_token_hash_and_backend_access(monkeypatch):
     uid = uuid4()
     db = MagicMock()
     user = SimpleNamespace(id=uid)
-    db.get.return_value = user
+    db.get.side_effect = lambda model, key: user if model is auth.User and key == uid else None
     token = auth.issue(uid)
-    assert auth.current_user(token, db) is user
+    assert auth.current_user(auth.current_access(token, db)) is user
     claims = jwt.decode(token, options={"verify_signature": False})
     claims["exp"] = datetime.now(UTC) - timedelta(seconds=1)
     for bad in (jwt.encode(claims, config.jwt_key(), algorithm="HS256"), token + ".invalid"):
         with pytest.raises(HTTPException) as err:
-            auth.current_user(bad, db)
+            auth.current_access(bad, db)
         assert err.value.status_code == 401
     hashed = auth.passwords.hash("sample password")
     assert hashed.startswith("$argon2id$") and auth.passwords.verify(hashed, "sample password")
@@ -69,3 +69,38 @@ def test_token_hash_and_backend_access(monkeypatch):
 def test_safe_filename():
     assert files.safe_name(r"..\..\report.txt") == "report.txt"
     assert files.safe_name("/tmp/file\r\n") == "file__"
+
+
+def test_same_second_tokens_and_required_claims(monkeypatch):
+    monkeypatch.setenv("JWT_SECRET_KEY", os.urandom(32).hex())
+    fixed = datetime.now(UTC)
+    monkeypatch.setattr(auth, "datetime", type("Clock", (datetime,), {"now": staticmethod(lambda tz: fixed)}))
+    uid = uuid4()
+    a, b = auth.issue(uid), auth.issue(uid)
+    def decode(token):
+        return jwt.decode(token, config.jwt_key(), algorithms=["HS256"], issuer="be-files", audience="be-files-api")
+    first, second = decode(a), decode(b)
+    assert first["iat"] == second["iat"] and first["exp"] == second["exp"]
+    assert UUID(first["jti"]).version == 4 and first["jti"] != second["jti"] and a != b
+    for value in (None, "", "invalid", str(UUID(int=0)), 123):
+        claims = dict(first, jti=value)
+        if value is None:
+            del claims["jti"]
+        with pytest.raises(HTTPException) as denied:
+            auth.current_access(jwt.encode(claims, config.jwt_key(), algorithm="HS256"), MagicMock())
+        assert denied.value.status_code == 401
+
+
+def test_revocation_store_unavailable_fails_closed(monkeypatch):
+    from sqlalchemy.exc import OperationalError
+    monkeypatch.setenv("JWT_SECRET_KEY", os.urandom(32).hex())
+    db = MagicMock()
+    db.get.side_effect = OperationalError(None, None, RuntimeError())
+    token = auth.issue(uuid4())
+    app.dependency_overrides[session] = lambda: db
+    try:
+        with TestClient(app) as client:
+            assert client.get("/api/v1/auth/me", headers={"Authorization": "Bearer " + token}).status_code == 503
+        assert db.get.call_count == 1
+    finally:
+        app.dependency_overrides.pop(session)

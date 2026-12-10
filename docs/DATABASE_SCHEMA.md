@@ -1,5 +1,14 @@
 # Neon schema
 
+Current revision `0003_revoked_tokens` adds the eleventh application table. Its UUID primary key `jti` identifies one signed access token. Each row stores a required, indexed `user_id` foreign key to `users.id`, an indexed `expires_at` copied from the token, and a server-generated `revoked_at`. Both timestamps include the timezone. The row and its successful logout audit event commit together. The reset utility includes this table through SQLAlchemy metadata.
+
+For periodic maintenance, an operator can run the following statement in the Neon SQL Editor on the development database. The one-day grace period keeps recently expired entries through minor clock differences. Audit history is retained.
+
+```sql
+DELETE FROM revoked_tokens
+WHERE expires_at < CURRENT_TIMESTAMP - INTERVAL '1 day';
+```
+
 Revision `0002_chunk_replicas` adds the tenth application table, `chunk_replicas`, unique on `(chunk_id, provider)`. It stores provider-specific CIDs, object IDs, state, safe failure code and pin verification time. Existing files retain their original manifests and Pinata receipts. Chunk CID and pin ID can be null while an upload is incomplete. [Migration and replication policy](REPLICATION.md)
 
 Alembic revision `0001_initial` creates nine application tables. Every row has a UUID primary key and timezone-aware creation and update timestamps. SQLAlchemy sets the update timestamp on ORM changes. PostgreSQL enforces references and uniqueness.

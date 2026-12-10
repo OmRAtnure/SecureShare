@@ -78,7 +78,7 @@ def ready():
     try:
         with engine().connect() as conn:
             revision = conn.scalar(text("SELECT version_num FROM alembic_version"))
-            checks["database_schema"] = "ready" if revision == "0002_chunk_replicas" else "unavailable"
+            checks["database_schema"] = "ready" if revision == "0003_revoked_tokens" else "unavailable"
     except Exception:
         checks["database_schema"] = "unavailable"
     try:

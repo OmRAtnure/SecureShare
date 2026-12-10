@@ -23,6 +23,14 @@ class User(Row, Base):
     keys: Mapped["Keys"] = relationship(back_populates="user")
 
 
+class RevokedToken(Base):
+    __tablename__ = "revoked_tokens"
+    jti: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    revoked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class Keys(Row, Base):
     __tablename__ = "user_crypto_keys"
     __table_args__ = (UniqueConstraint("id", "user_id"),)

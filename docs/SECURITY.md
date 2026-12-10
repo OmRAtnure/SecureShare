@@ -1,5 +1,9 @@
 # Security boundary and limitations
 
+Each successful login verifies the Argon2id password and issues an HS256 access token with a fresh UUID4 `jti`. Every authenticated route requires a valid signature, issuer, audience, issue time, expiration, user identity and token ID. The shared dependency checks the ID in Neon before granting access. A token issued before this change requires a new login. An unavailable revocation database causes the API to fail closed.
+
+Logout revokes the presented token and adds one success audit event in the same transaction. A unique token ID and PostgreSQL conflict handling allow only one concurrent logout to succeed. Other logins for that user remain valid. A request that passed authorization before logout committed may finish. Clients should discard their local token after receiving 204. Operators can [prune expired revocations](DATABASE_SCHEMA.md).
+
 - This is a single-machine trusted-backend prototype. Plaintext, unwrapped DEKs and private keys exist transiently in process memory. Multipart uploads and verified downloads may use Windows temporary files. Use access-controlled storage and disk encryption where confidentiality matters. Python cannot guarantee memory zeroization.
 - Keep `backend/.env` in the user's protected workspace. Preserve and back up the original custody key. The database and Pinata alone cannot recover a lost key. Rotate JWT secrets and provider credentials separately. Custody key rotation and recovery tooling are outside this release.
 - Use a dedicated test branch, role and Pinata token. Public IPFS stores ciphertext. CIDs, sizes, access times, filenames in Neon and relational metadata can reveal information. Pinata and Filebase each retain a copy. Availability depends on their custody, quotas and account permissions.

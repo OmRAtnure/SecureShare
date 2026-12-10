@@ -1,5 +1,23 @@
 # Tests and measured results
 
+## JWT revocation
+
+The focused auth and offline migration run passed 11 tests. The final full backend run passed **43 tests, with two dependency warnings, in 273.27 seconds**. All four live switches were enabled. Neon, Pinata, Filebase and the loopback Hardhat registry were exercised. The FastAPI workflow tests used the in-process application client. A separate request to the running Uvicorn server returned HTTP 200 from `/ready`.
+
+- Isolated tests froze the token-issuance clock and checked UUID4 uniqueness, required claims, malformed and expired tokens, and denial of protected access during a simulated revocation-store failure.
+- The real Neon test registered a disposable user, rejected an incorrect password and issued two usable tokens. A barrier placed two logout requests at the revocation insert concurrently. Exactly one returned 204 with an empty body, the other returned 401, and PostgreSQL held one revocation with the original expiry and one successful audit event.
+- Replay returned 401 across the protected auth, audit, upload, download, sharing, verification, inspection and deletion routes. The second token and a fresh third login remained usable.
+- Alembic upgraded the configured development schema to `0003_revoked_tokens`; its previous table counts were preserved and its metadata comparison found no drift. A reset preview counted the new table automatically.
+
+To repeat only the auth integration test, use a migrated disposable Neon database and run the following from the repository root. A direct endpoint is appropriate for schema-isolated tests. A session-level PostgreSQL search path can change between transactions on a pooled endpoint.
+
+```powershell
+$env:RUN_LIVE_DB = '1'
+.\.venv\Scripts\python.exe -m pytest backend/tests/test_live_logout.py -q --tb=no -p no:logging
+```
+
+The first full run had two failures when its temporary schema was selected through the transaction pool. The test-modified pool state was restored. The passing run used the direct endpoint of the same Neon database and removed its temporary schema. The configured application continues to use its existing connection settings.
+
 ## Replicated storage, 10 December 2026
 
 **Full backend run: 38 passed, 2 dependency warnings in 191.94 seconds. Hardhat: 1 contract test passed.** Two cases added after full-suite collection also passed in targeted runs: malformed pin-list responses and distinct-CID substitution. The receipt/cleanup module run passed 14 tests and the distinct-CID case passed separately. These counts overlap.

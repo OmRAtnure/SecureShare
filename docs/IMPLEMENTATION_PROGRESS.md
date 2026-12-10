@@ -1,5 +1,22 @@
 # SecureShare implementation handoff
 
+## Per-token logout
+
+The development database is on revision `0003_revoked_tokens`. Migration preserved all previous table counts and Alembic reported no schema drift. The reset utility derives its scope from ORM metadata; its read-only preview included all eleven application tables.
+
+Login adds a UUID4 token identifier. The shared authentication dependency validates the JWT and checks the identifier in Neon for every protected request. Logout commits one revocation and one audit event atomically. Previously issued tokens without a token identifier require a new login. In-flight requests may finish.
+
+| Change | Files |
+|---|---|
+| Token lifecycle and HTTP endpoint | `backend/app/services/security/auth.py`, `backend/app/api/v1/routes.py` |
+| Schema and readiness | `backend/app/models/tables.py`, `backend/migrations/versions/0003_revoked_tokens.py`, `backend/app/main.py` |
+| Verification | `backend/tests/test_api.py`, `backend/tests/test_live_logout.py` |
+| Documentation | `docs/API_DOCUMENTATION.md`, `docs/DATABASE_SCHEMA.md`, `docs/SECURITY.md`, `docs/TESTING.md`, `docs/IMPLEMENTATION_PROGRESS.md` |
+
+Start manual testing with the [two-token Postman sequence](API_DOCUMENTATION.md#test-logout-in-postman). The [database guide](DATABASE_SCHEMA.md) includes optional expired-token pruning. [Measured test results](TESTING.md) distinguish live service checks and isolated tests.
+
+The full live-enabled regression passed 43 tests in 273.27 seconds. All five readiness checks passed on the running API. The temporary schema for the successful suite was removed. After operator confirmation, the two earlier regression chunks were matched by file ID, timestamps and sizes, checked for other references, and removed from both providers. Direct checks confirmed all four entries absent. The Pinata public file list and Filebase pin list were empty.
+
 ## Filebase replication milestone, 10 December 2026
 
 Implementation checkpoint `022b93c` adds independent Pinata and Filebase pins, verified per-chunk read failover, the Neon migration, owner-only cleanup and a preview-first development reset. The original pass below records the earlier Pinata-only installation.

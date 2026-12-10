@@ -7,6 +7,7 @@ Base URL `http://127.0.0.1:8000`. [Swagger UI](http://127.0.0.1:8000/docs) lists
 | GET /health, GET /ready | Liveness and dependency checks. Readiness returns 503 when configuration, the Neon revision or the local registry is unavailable. |
 | POST /api/v1/auth/register | JSON fields `username`, `password`. Returns public user identity, 201. |
 | POST /api/v1/auth/login | URL-encoded credentials. Returns `access_token` and `token_type`. |
+| POST /api/v1/auth/logout | Bearer token, empty body. Returns 204 with an empty body after committing revocation. Reusing that token returns 401. |
 | GET /api/v1/auth/me | Current public user identity and recipient UUID. |
 | POST /api/v1/files/upload | Multipart field `file`. Optional UUID header `Idempotency-Key`. Returns the completed file, 201. |
 | GET /api/v1/files | Owned files and completed files shared with the requester. Optional `limit` and `offset`. |
@@ -22,6 +23,23 @@ Base URL `http://127.0.0.1:8000`. [Swagger UI](http://127.0.0.1:8000/docs) lists
 Owner replica status, deletion preview and confirmed file deletion are documented in the [Postman walkthrough](REPLICATION.md).
 
 ## Example session
+
+### Test logout in Postman
+
+Set a local variable `base` to `http://127.0.0.1:8000`. Set local variables `username` and `password` to a fresh username and a password of 12–128 characters. Keep both token variables local.
+
+| Step | Request | Body and authorization | Expected |
+|---|---|---|---|
+| 1 | `POST {{base}}/api/v1/auth/register` | No Auth. Raw JSON, Content-Type `application/json`: `{"username":"{{username}}","password":"{{password}}"}` | 201 and a public user ID |
+| 2 | `POST {{base}}/api/v1/auth/login` | No Auth. Body `x-www-form-urlencoded`, fields `username={{username}}` and `password={{password}}` | 200. Save `access_token` as `tokenA` |
+| 3 | Repeat step 2 | Same credentials | 200. Save the new token as `tokenB` |
+| 4 | `GET {{base}}/api/v1/auth/me` | Bearer Token `{{tokenA}}`, no body | 200 and the user ID from step 1 |
+| 5 | `POST {{base}}/api/v1/auth/logout` | Bearer Token `{{tokenA}}`, no body | 204 and zero response bytes |
+| 6 | Repeat steps 4 and 5 | Keep `{{tokenA}}` selected | Both requests return 401 |
+| 7 | `GET {{base}}/api/v1/auth/me`, then `GET {{base}}/api/v1/audit` | Bearer Token `{{tokenB}}`, no body | Both return 200. The audit includes one successful `LOGOUT` |
+| 8 | Repeat step 2 and then step 4 with the newly issued token | Same credentials | Login succeeds and the new token authenticates |
+
+### Test file sharing in Swagger
 
 1. In Swagger, register an owner and a second user using separate passwords. Save the second user's public UUID.
 2. Authorize as the owner. Upload a dummy file, copy its ID and use the download endpoint.

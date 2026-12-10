@@ -10,13 +10,14 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, 
 from fastapi.responses import StreamingResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import exists, or_, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.background import BackgroundTask
 
 from app.core.config import sizes
 from app.database.session import session
-from app.models.tables import Audit, ChainRecord, Envelope, File, Manifest, Permission, User
+from app.models.tables import Audit, ChainRecord, Envelope, File, Manifest, Permission, RevokedToken, User
 from app.schemas.api import AuditView, FileView, PermissionView, Registration, Share, Token, UserView
 from app.services import files
 from app.services.security import auth, keys
@@ -64,6 +65,17 @@ def login(form: Annotated[OAuth2PasswordRequestForm, Depends()], db: DB):
     files.audit(db, user, None, "LOGIN", "SUCCESS")
     db.commit()
     return Token(access_token=token)
+
+
+@router.post("/auth/logout", status_code=204)
+def logout(access: Annotated[auth.Access, Depends(auth.current_access)], db: DB):
+    statement = insert(RevokedToken).values(jti=access.jti, user_id=access.user.id, expires_at=access.expires_at)
+    inserted = db.scalar(statement.on_conflict_do_nothing(index_elements=[RevokedToken.jti]).returning(RevokedToken.jti))
+    if inserted is None:
+        raise auth.unauthorized()
+    files.audit(db, access.user, None, "LOGOUT", "SUCCESS")
+    db.commit()
+    return Response(status_code=204)
 
 
 @router.get("/auth/me", response_model=UserView)
