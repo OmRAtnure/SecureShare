@@ -9,6 +9,7 @@ from app.core.config import custody_key, jwt_key, sizes
 from app.database.session import engine
 from app.services.blockchain.registry import Registry
 from app.services.storage.pinata import Pinata
+from app.services.storage.filebase import Filebase
 
 app = FastAPI(title="Secure File Registry", version="1.0")
 app.include_router(router)
@@ -77,7 +78,7 @@ def ready():
     try:
         with engine().connect() as conn:
             revision = conn.scalar(text("SELECT version_num FROM alembic_version"))
-            checks["database_schema"] = "ready" if revision == "0001_initial" else "unavailable"
+            checks["database_schema"] = "ready" if revision == "0002_chunk_replicas" else "unavailable"
     except Exception:
         checks["database_schema"] = "unavailable"
     try:
@@ -86,6 +87,12 @@ def ready():
         checks["pinata_configuration"] = "configured"
     except Exception:
         checks["pinata_configuration"] = "unavailable"
+    try:
+        with httpx.Client(timeout=httpx.Timeout(8, connect=4)) as client:
+            Filebase(client).health()
+        checks["filebase_rpc"] = "ready"
+    except Exception:
+        checks["filebase_rpc"] = "unavailable"
     try:
         Registry().check()
         checks["local_registry"] = "ready"

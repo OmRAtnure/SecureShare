@@ -16,4 +16,7 @@ def test_live_pinata_ciphertext_roundtrip():
     with httpx.Client(timeout=45) as client:
         store = Pinata(client)
         cid, pin_id = store.upload(ciphertext, fid, 0)
-        assert pin_id and c.digest(store.read(cid, len(ciphertext))) == c.digest(ciphertext)
+        try:
+            assert pin_id and c.digest(store.read(cid, len(ciphertext))) == c.digest(ciphertext)
+        finally:
+            store.remove(cid, pin_id)

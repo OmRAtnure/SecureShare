@@ -52,10 +52,25 @@ class Chunk(Row, Base):
     __table_args__ = (UniqueConstraint("file_id", "position"), CheckConstraint("position >= 0 AND size > 0"))
     file_id: Mapped[UUID] = mapped_column(ForeignKey("files.id"))
     position: Mapped[int]
-    cid: Mapped[str]
-    pin_id: Mapped[str]
+    cid: Mapped[str | None]
+    pin_id: Mapped[str | None]
     digest: Mapped[str]
     size: Mapped[int]
+
+    replicas: Mapped[list["Replica"]] = relationship(order_by="Replica.provider")
+
+
+class Replica(Row, Base):
+    __tablename__ = "chunk_replicas"
+    __table_args__ = (UniqueConstraint("chunk_id", "provider"),
+                      CheckConstraint("provider IN ('pinata','filebase')"))
+    chunk_id: Mapped[UUID] = mapped_column(ForeignKey("file_chunks.id"))
+    provider: Mapped[str]
+    cid: Mapped[str | None] = mapped_column(index=True)
+    object_id: Mapped[str | None]
+    status: Mapped[str]
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str | None]
 
 
 class Manifest(Row, Base):

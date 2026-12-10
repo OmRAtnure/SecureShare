@@ -17,7 +17,8 @@ from app.crypto import primitives as c
 from app.models.tables import Audit, ChainRecord, Chunk, Envelope, File, Manifest, Permission, User
 from app.services.blockchain.registry import Registry
 from app.services.security.keys import make_envelope, recover, signing_key
-from app.services.storage.pinata import Pinata
+from app.services.storage import replication
+from app.services.storage.transport import StorageError
 
 writer_lock = Lock()
 
@@ -62,11 +63,7 @@ def store_chunks(db, storage, file, encrypted, chunk_size):
     chunks = []
     while data := encrypted.read(chunk_size):
         index = len(chunks)
-        cid, pin = storage.upload(data, file.id, index)
-        item = {"index": index, "cid": cid, "sha256": c.digest(data), "size": len(data)}
-        db.add(Chunk(file_id=file.id, position=index, cid=cid, pin_id=pin, digest=item["sha256"], size=len(data)))
-        db.commit()
-        chunks.append(item)
+        chunks.append(replication.store_chunk(db, storage, file, index, data))
     return chunks
 
 
@@ -92,11 +89,10 @@ def upload(db, user, name, source, request_id=None):
             db.add(env)
             state(db, file, "UPLOADING_TO_IPFS")
             with httpx.Client(timeout=httpx.Timeout(45, connect=8)) as client:
-                storage = Pinata(client)
                 registry = Registry()
                 registry.check()
                 failure = "CLEANUP_PENDING"
-                chunks = store_chunks(db, storage, file, encrypted, chunk_size)
+                chunks = store_chunks(db, client, file, encrypted, chunk_size)
         state(db, file, "SIGNING_MANIFEST")
         document = {
             "format": 1, "file_id": str(fid), "owner_id": str(user.id), "name": file.name,
@@ -161,9 +157,7 @@ def reconstruct(doc, file, storage, target):
                 or row.position != index or not 0 < row.size <= 64 * 1048576
                 or total + row.size > file.size + 16):
             raise c.IntegrityError("Chunk metadata mismatch")
-        data = storage.read(item["cid"], item["size"])
-        if len(data) != row.size or c.digest(data) != item["sha256"]:
-            raise c.IntegrityError("Chunk digest mismatch")
+        data = replication.read_chunk(storage, row, item)
         total += len(data)
         checksum.update(data)
         target.write(data)
@@ -177,7 +171,7 @@ def verified_copy(db, file, user, action):
         owner = db.get(User, file.owner_id)
         doc = trusted_manifest(db, file, owner.keys, Registry())
         with TemporaryFile() as encrypted, httpx.Client(timeout=httpx.Timeout(45, connect=8)) as client:
-            reconstruct(doc, file, Pinata(client), encrypted)
+            reconstruct(doc, file, client, encrypted)
             env = one(db, Envelope, file_id=file.id, recipient_id=user.id)
             if user.id == owner.id and (not env or str(env.id) != doc["owner_envelope"]):
                 raise c.IntegrityError("Owner envelope mismatch")
@@ -190,7 +184,8 @@ def verified_copy(db, file, user, action):
         return plain
     except Exception as exc:
         plain.close()
-        db.rollback()
+        if not isinstance(exc, (StorageError, c.IntegrityError)):
+            db.rollback()
         invalid = isinstance(exc, (ValueError, KeyError, TypeError))
         file.verification = "FAILED" if invalid else "UNAVAILABLE"
         audit(db, user, file, action, file.verification)

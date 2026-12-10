@@ -1,4 +1,7 @@
 from typing import Annotated
+
+import httpx
+from app.services.storage import cleanup, replication
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
@@ -110,6 +113,31 @@ def verify(file_id: UUID, db: DB, user: Actor):
     file = files.access(db, file_id, user, lock=True, action="VERIFY")
     files.verified_copy(db, file, user, "VERIFY").close()
     return {"verification": file.verification}
+
+
+@router.get("/files/{file_id}/replicas")
+def replicas(file_id: UUID, db: DB, user: Actor):
+    file = files.access(db, file_id, user, owner=True, completed=False)
+    return replication.inspect_file(file)
+
+
+@router.get("/files/{file_id}/deletion-preview")
+def deletion_preview(file_id: UUID, db: DB, user: Actor):
+    file = files.access(db, file_id, user, owner=True, completed=False)
+    return cleanup.preview(db, file)
+
+
+@router.delete("/files/{file_id}")
+def delete_file(file_id: UUID, confirm: UUID, db: DB, user: Actor, response: Response):
+    file = files.access(db, file_id, user, owner=True, completed=False, lock=True, action="DELETE")
+    if confirm != file_id:
+        raise HTTPException(409, "Confirm the file ID from deletion-preview")
+    with httpx.Client(timeout=httpx.Timeout(45, connect=8)) as client:
+        done = cleanup.delete_file(db, client, file)
+    files.audit(db, user, file, "DELETE", file.status)
+    db.commit()
+    response.status_code = 200 if done else 202
+    return {"status": file.status}
 
 
 @router.get("/files/{file_id}/integrity")

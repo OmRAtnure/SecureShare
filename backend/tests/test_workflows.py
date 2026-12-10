@@ -14,6 +14,9 @@ from app.database.session import session
 from app.main import app
 from app.models.tables import Audit, ChainRecord, Chunk, Envelope, File, Manifest, Permission, User
 from app.services import files
+from app.services.storage import replication, cleanup
+from app.services.storage.filebase import Filebase
+from app.services.storage.pinata import Pinata
 from app.services.blockchain.registry import Registry
 from app.services.storage.pinata import StorageError
 
@@ -53,6 +56,9 @@ class Rows:
     def delete(self, row):
         self.rows.remove(row)
 
+    def execute(self, statement):
+        pass
+
     def flush(self):
         pass
 
@@ -77,6 +83,9 @@ class Pins:
         cid = c.digest(data)
         self.data[cid] = data
         return cid, str(uuid4())
+
+    def confirm(self, cid, object_id):
+        assert cid in self.data
 
     def read(self, cid, size):
         return self.data[cid]
@@ -126,7 +135,9 @@ def harness(monkeypatch):
     monkeypatch.setenv("KEY_PROTECTION_KEY", base64.b64encode(os.urandom(32)).decode())
     monkeypatch.setenv("JWT_SECRET_KEY", os.urandom(32).hex())
     monkeypatch.setenv("CHUNK_SIZE_MB", "1")
-    monkeypatch.setattr(files, "Pinata", lambda client: pins)
+    alternate = Pins()
+    monkeypatch.setitem(replication.PROVIDERS, "pinata", lambda client: pins)
+    monkeypatch.setitem(replication.PROVIDERS, "filebase", lambda client: alternate)
     monkeypatch.setattr(files, "Registry", lambda: chain)
     monkeypatch.setattr(files, "one", lambda db, model, **kw: db.one(model, **kw))
     app.dependency_overrides[session] = lambda: db
@@ -150,6 +161,8 @@ def roundtrip(client):
     path = "/api/v1/files/" + result["id"]
     assert client.post("/api/v1/files/upload", files=params, headers=upload_id).status_code == 409
     assert client.get(path + "/download", headers=guest).status_code == 404
+    assert client.get(path + "/deletion-preview", headers=guest).status_code == 404
+    assert client.delete(path, params={"confirm": result["id"]}, headers=guest).status_code == 404
     assert client.post(path + "/share", json={"recipient_id": recipient}, headers=guest).status_code == 404
     assert client.get(path + "/download", headers=owner).content == data
     assert client.post(path + "/share", json={"recipient_id": recipient}, headers=owner).status_code == 200
@@ -180,6 +193,8 @@ def test_mocked_http_workflow_and_tamper(harness):
     raw = bytearray(pins.data[cid])
     raw[-1] ^= 1
     pins.data[cid] = bytes(raw)
+    assert client.get(path + "/download", headers=owner).content == data
+    replication.provider("filebase", None).data[cid] = bytes(raw)
     response = client.get(path + "/download", headers=owner)
     assert response.status_code == 409 and data[:256] not in response.content
     assert db.one(File).verification == "FAILED"
@@ -191,7 +206,7 @@ def test_mocked_partial_pin_failure(harness):
     pins.fail_index = 1
     r = client.post("/api/v1/files/upload", files={"file": ("partial", os.urandom(1048577))}, headers=owner)
     assert r.status_code == 503
-    assert len(pins.data) == 1 and len(db.one(File).chunks) == 1
+    assert len(pins.data) == 1 and len(db.one(File).chunks) == 2
     assert db.one(File).status == "CLEANUP_PENDING" and "COMPLETED" not in db.states
     assert db.one(ChainRecord) is None
     assert client.get("/api/v1/files/" + str(db.one(File).id) + "/download", headers=owner).status_code == 409
@@ -277,3 +292,40 @@ def test_live_neon_pinata_and_hardhat(monkeypatch):
                 db.commit()
         assert client.post(path + "/verify", headers=owner).status_code == 200
         assert client.get("/api/v1/audit", headers=owner).status_code == 200
+        health = client.get(path + "/replicas", headers=owner).json()
+        assert health["fully_replicated_at_last_check"] and health["confirmed_replicas"] == 4
+        import httpx
+        from collections import Counter
+        cid_matches = 0
+        with Session(engine()) as db, httpx.Client(timeout=45) as net:
+            for chunk in db.scalars(select(Chunk).where(Chunk.file_id == fid)):
+                assert {r.provider for r in chunk.replicas} == {"pinata", "filebase"}
+                cid_matches += len({r.cid for r in chunk.replicas}) == 1
+                for r in chunk.replicas:
+                    remote = replication.provider(r.provider, net)
+                    remote.confirm(r.cid, r.object_id)
+                    ciphertext = remote.read(r.cid, chunk.size)
+                    assert c.digest(ciphertext) == chunk.digest
+        print(f"Live CID agreement: {cid_matches}/2 chunks")
+        for unavailable, available in ((Pinata, Filebase), (Filebase, Pinata)):
+            counts = Counter()
+            real_read = available.read
+            def offline(self, cid, size):
+                counts["unavailable"] += 1
+                raise StorageError("NETWORK")
+            def counted(self, cid, size):
+                counts["available"] += 1
+                return real_read(self, cid, size)
+            with monkeypatch.context() as patch:
+                patch.setattr(unavailable, "read", offline)
+                patch.setattr(available, "read", counted)
+                download = client.get(path + "/download", headers=owner)
+                assert download.status_code == 200 and c.digest(download.content) == c.digest(data)
+                assert counts["available"] == 2
+                assert counts["unavailable"] == (2 if unavailable is Pinata else 0)
+        preview = client.get(path + "/deletion-preview", headers=owner)
+        assert preview.status_code == 200 and len(preview.json()["replicas"]) == 4
+        assert client.delete(path, params={"confirm": str(uuid4())}, headers=owner).status_code == 409
+        removed = client.delete(path, params={"confirm": str(fid)}, headers=owner)
+        assert removed.status_code == 200 and removed.json()["status"] == "DELETED"
+        assert client.get(path + "/download", headers=owner).status_code == 409
