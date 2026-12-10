@@ -19,6 +19,8 @@ Base URL `http://127.0.0.1:8000`. [Swagger UI](http://127.0.0.1:8000/docs) lists
 | GET /api/v1/files/{id}/integrity | Stored commitment, receipt metadata and last verification outcome. |
 | GET /api/v1/audit | Current user's actions and outcomes. Optional `limit` and `offset`. |
 
+Owner replica status, deletion preview and confirmed file deletion are documented in the [Postman walkthrough](REPLICATION.md).
+
 ## Example session
 
 1. In Swagger, register an owner and a second user using separate passwords. Save the second user's public UUID.

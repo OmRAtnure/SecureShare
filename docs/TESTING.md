@@ -1,6 +1,34 @@
 # Tests and measured results
 
-## Hosted integration run
+## Replicated storage, 10 December 2026
+
+**Full backend run: 38 passed, 2 dependency warnings in 191.94 seconds. Hardhat: 1 contract test passed.** Two cases added after full-suite collection also passed in targeted runs: malformed pin-list responses and distinct-CID substitution. The receipt/cleanup module run passed 14 tests and the distinct-CID case passed separately. These counts overlap.
+
+To reproduce the live-enabled backend run from the repository root:
+
+```powershell
+$env:RUN_LIVE = '1'
+$env:RUN_LIVE_DB = '1'
+$env:RUN_LIVE_PINATA = '1'
+$env:RUN_LOCAL_CHAIN = '1'
+.\.venv\Scripts\python.exe -m pytest backend/tests -q --tb=no -p no:logging
+npm.cmd --prefix blockchain test
+```
+
+The full suite used Python 3.12 and the configured Neon branch, Pinata account, Filebase IPFS bucket and local Hardhat registry. The contract regression also passed independently. The following evidence comes from live calls unless the failure injection is explicitly marked.
+
+| Check | Observed result |
+|---|---|
+| Filebase free-account probe | RPC version, direct multipart add, pin/ls, cat and pin/rm all returned HTTP 200. The retrieved encrypted probe matched the submitted bytes. |
+| Replication | A 1,260,000-byte dummy file produced 1,260,016 ciphertext bytes, split at 1 MiB into two chunks. All four authenticated provider records existed in Neon. Fresh lookups confirmed both pins at each provider, and direct downloads from each provider matched the expected chunk digests. CID agreement was 2/2 for the observed file. |
+| Failover | Each provider read method was deliberately disabled in turn. With Pinata disabled, both chunks came from real Filebase RPC. With Filebase disabled, both came from real Pinata. Both recovered plaintext SHA-256 values matched the source. Provider outages were simulated locally. |
+| Security | Live registration, authentication, authorized sharing, revocation and unauthorized access rejection passed. The signed manifest matched its chain commitment. Altered signature and chunk metadata each blocked release. |
+| Deletion | The new disposable file was previewed and deleted through its owner endpoint. A post-deletion inspection found both Pinata IDs returned HTTP 404. For both Filebase CIDs, RPC returned HTTP 400 with an explicit not-pinned response and the bucket contained zero matching file entries. A repeat lookup mapped that result to PIN_MISSING. |
+| Isolated tests | Synthetic transport and row fixtures cover 401/403, bounded 429/5xx retries, partial and double upload failures, rejected or ambiguous writes, shared references, malformed receipts, different CIDs, corrupt bytes and total read outage. There was no real token expiry or provider outage during the tests. |
+
+User and audit rows for disposable workflows are retained until an approved development reset. Pin release leaves chain history, tombstones and public IPFS cache behavior intact.
+
+## Earlier single-provider hosted integration run
 
 **3 passed, 22 deselected, 2 dependency deprecation warnings in 108.86 seconds.** Only the live tests were selected. FastAPI's in-process test client called the application with its real Neon, Pinata and web3.py adapters. A separate request to the running Uvicorn listener returned HTTP 200 from `/ready` with all four checks satisfied.
 

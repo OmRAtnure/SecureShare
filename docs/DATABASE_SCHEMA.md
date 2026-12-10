@@ -1,5 +1,7 @@
 # Neon schema
 
+Revision `0002_chunk_replicas` adds the tenth application table, `chunk_replicas`, unique on `(chunk_id, provider)`. It stores provider-specific CIDs, object IDs, state, safe failure code and pin verification time. Existing files retain their original manifests and Pinata receipts. Chunk CID and pin ID can be null while an upload is incomplete. [Migration and replication policy](REPLICATION.md)
+
 Alembic revision `0001_initial` creates nine application tables. Every row has a UUID primary key and timezone-aware creation and update timestamps. SQLAlchemy sets the update timestamp on ORM changes. PostgreSQL enforces references and uniqueness.
 
 | Table | Data and relationships |

@@ -1,8 +1,8 @@
 # SecureShare — secure file management for decentralized cloud storage
 
-BE final-year project implementing authenticated file upload, post-quantum key envelopes, encrypted Pinata storage, Neon metadata and a local Solidity commitment registry. The full title and approved scope are in [PROJECT_SPEC.md](PROJECT_SPEC.md).
+BE final-year project implementing authenticated file upload, post-quantum key envelopes, encrypted storage replicated to Pinata and Filebase, Neon metadata and a local Solidity commitment registry. The original specification is in [PROJECT_SPEC.md](PROJECT_SPEC.md). The current two-provider design, Postman walkthrough and reset procedure are in [REPLICATION.md](docs/REPLICATION.md).
 
-**Live verification passed.** Three integration tests exercised Neon, Pinata and the existing Hardhat registry. A 1,260,000-byte dummy file was encrypted, pinned in two chunks and recovered byte-for-byte by its owner and a permitted recipient. Downloads were denied before sharing and after revocation. Changing either the stored manifest signature or a chunk digest blocked download. [Test results and reproduction commands](docs/TESTING.md)
+**Replicated storage passed live verification.** Authenticated pin lookups and direct retrieval confirmed both encrypted chunks at both Pinata and Filebase. With either provider's read path deliberately disabled, the remaining provider delivered a verified download. Tests exercised Neon and the local Hardhat registry. A 1,260,000-byte dummy file was encrypted, pinned in two chunks and recovered byte-for-byte by its owner and a permitted recipient. Downloads were denied before sharing and after revocation. Changing either the stored manifest signature or a chunk digest blocked download. [Test results and reproduction commands](docs/TESTING.md)
 
 ## Run this installation
 
@@ -32,6 +32,9 @@ The deployment script writes the contract address into `backend\.env`. It can re
 | `PINATA_JWT` | A backend Pinata API JWT with permission to upload files to the public IPFS network. |
 | `PINATA_GATEWAY_URL` | Your Pinata dedicated gateway HTTPS origin or its dashboard hostname, e.g. `your-name.mypinata.cloud`. The backend uses HTTPS for both forms. |
 | `PINATA_GATEWAY_TOKEN` | Gateway access key when your gateway requires one. Otherwise leave empty. |
+| `FILEBASE_API_TOKEN` | Bucket-scoped Filebase RPC bearer token. |
+| `FILEBASE_RPC_URL` | `https://rpc.filebase.io` |
+| `FILEBASE_BUCKET` | `secureshare-ipfs`, matching the token's bucket. |
 
 **3. Migrate Neon and start the API.** If you edited the environment while Uvicorn was running, restart it to load the new values.
 

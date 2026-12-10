@@ -1,4 +1,32 @@
-# Implementation handoff — 7 December 2026
+# SecureShare implementation handoff
+
+## Filebase replication milestone, 10 December 2026
+
+Implementation checkpoint `022b93c` adds independent Pinata and Filebase pins, verified per-chunk read failover, the Neon migration, owner-only cleanup and a preview-first development reset. The original pass below records the earlier Pinata-only installation.
+
+| Area | Current state |
+|---|---|
+| Data | Alembic `0002_chunk_replicas` applied to Neon. Legacy rows received Pinata-only custody records. New uploads require two authenticated pin confirmations per chunk. |
+| Live verification | The configured free Filebase account accepted direct RPC add, pin lookup, cat and unpin. Both providers returned both encrypted chunks. Both CIDs matched in the measured two-chunk sample. The API delivered matching plaintext SHA-256 with either provider's reads locally disabled. |
+| API and integrity | Authorized sharing, revocation, signature and chunk tampering, local blockchain receipts, owner-only deletion and both-provider cleanup were exercised. The existing contract source was reused. The loopback node was down at inspection, so the project node was started and the registry deployed with the existing signer. This fresh chain cannot verify earlier lost chain history. |
+| Demo | Use the running API at `http://127.0.0.1:8000/docs` or follow the [Postman walkthrough](REPLICATION.md). Preserve the running loopback chain for this session's commitments. |
+| Operational limits | Legacy uploads have one known copy. No background repair or token refresh. Unknown writes require reconciliation. The operator must separately approve a development reset. See [test results](TESTING.md) and [reset procedure](REPLICATION.md). |
+
+**Measured results.** The full live-enabled backend run passed 38 tests in 191.94 seconds. Both additional targeted regression cases passed, and the existing Hardhat contract test passed. The updated Uvicorn listener returned HTTP 200 from `/ready` after reloading.
+
+**Development reset preview only.** The final read-only preview counted 8 users, 4 files, 8 user-key rows, 4 grants, 79 audit rows, 4 chain records, 8 chunks, 4 manifests, 2 envelopes and 12 replica-history rows. Its planned external removal scope was 4 distinct tracked Pinata objects and 0 Filebase objects. It detected no unresolved writes or in-progress files. The reset was not executed. Re-run the preview before considering approval; counts can change.
+
+### Changed files
+
+| Group | Files |
+|---|---|
+| New storage modules under `backend/app/services/storage/` | `filebase.py`, `transport.py`, `replication.py`, `cleanup.py` |
+| Updated runtime under `backend/app/` | `services/storage/pinata.py`, `services/files.py`, `models/tables.py`, `api/v1/routes.py`, `main.py` |
+| Migration and operations | Added `backend/migrations/versions/0002_chunk_replicas.py` and `backend/scripts/dev_reset.py`. Updated `backend/.env.example`. |
+| Tests | Added `backend/tests/test_replication.py`. Updated `backend/tests/test_workflows.py` and `backend/tests/test_live_pinata.py`. |
+| Documentation | Added `docs/REPLICATION.md`. Updated `README.md`, `AGENTS.md`, and the architecture, schema, API, security, testing and progress documents under `docs/`. |
+
+## Earlier single-provider handoff
 
 **Workspace:** `E:\BE_final_year_Project`. The full supplied specification was copied to `PROJECT_SPEC.md` and its SHA-256 matched the attachment. Branch `main` tracks `origin/main`. Checkpoint `0ec4427` contains the Pinata dashboard-hostname fix. Checkpoint `cc2ab46` covers live signature tampering.
 
