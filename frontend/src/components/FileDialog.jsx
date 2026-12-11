@@ -1,0 +1,90 @@
+import { useEffect, useRef, useState } from 'react'
+import { request, transferTimeout } from '../services/api'
+import { useResource } from '../services/useResource'
+import ResourceState from './ResourceState'
+
+export default function FileDialog({ file, mode, onClose, onDeleted, onDenied }) {
+  const dialog = useRef(null)
+  const deleting = mode === 'delete'
+  const base = '/files/' + file.id
+  const resource = useResource(base + (deleting ? '/deletion-preview' : '/permissions'))
+  const [username, setUsername] = useState('')
+  const [recipient, setRecipient] = useState(null)
+  const [revoking, setRevoking] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  useEffect(() => {
+    const node = dialog.current
+    node.showModal()
+    return () => node.close()
+  }, [])
+  async function run(operation) {
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try { await operation() } catch (e) {
+      setError(e.message)
+      if (e.status === 404 && e.message === 'File unavailable') onDenied()
+    } finally { setBusy(false) }
+  }
+  function lookup(e) {
+    e.preventDefault()
+    run(async () => {
+      const found = await request('/users/lookup', { params: { username } })
+      if (found.id === file.owner_id) throw new Error('Choose someone other than the owner.')
+      setRecipient(found)
+    })
+  }
+  function share() {
+    run(async () => {
+      const grant = await request(base + '/share', { method: 'POST', data: { recipient_id: recipient.id } })
+      if (!grant.active) throw new Error('The server did not confirm access.')
+      setMessage('Access confirmed for ' + recipient.username + '.')
+      setRecipient(null)
+      setUsername('')
+      resource.reload()
+    })
+  }
+  function revoke(id) {
+    run(async () => {
+      await request(base + '/share/' + id, { method: 'DELETE' })
+      setRevoking('')
+      setMessage('Access revoked.')
+      resource.reload()
+    })
+  }
+  function remove() {
+    run(async () => {
+      const reply = await request(base, { method: 'DELETE', params: { confirm: resource.data.file_id }, timeout: transferTimeout })
+      onDeleted(reply.status)
+    })
+  }
+  return <dialog ref={dialog} aria-labelledby="dialog-title" onCancel={e => { e.preventDefault(); if (!busy) onClose() }}>
+    <div className="space-y-5"><h2 id="dialog-title">{deleting ? 'Confirm deletion' : 'Manage access'}</h2>
+      <p className="break-all">{file.name}</p><ResourceState resource={resource} />
+      {resource.data && (deleting ? <>
+        <p>SecureShare releases managed pins and revokes file access. Independent IPFS caches and previously downloaded plaintext may persist.</p>
+        <p>Recorded status <strong>{resource.data.status}</strong></p>
+        {resource.data.replicas.length ? <ul className="space-y-1 text-sm">{resource.data.replicas.map(r =>
+          <li key={r.index + r.provider}>Chunk {r.index} · {r.provider} · {r.action.replaceAll('_', ' ')}</li>)}</ul> : <p>No recorded replicas.</p>}
+        <button className="danger" disabled={busy || !resource.data.eligible} onClick={remove}>
+          {busy ? 'Removing managed copies…' : 'Confirm deletion'}</button></> : <>
+        <form onSubmit={lookup} className="space-y-3"><label>Recipient username<input required value={username}
+          pattern="[a-zA-Z0-9_.\-]{3,64}" disabled={busy}
+          onChange={e => { setUsername(e.target.value); setRecipient(null) }} /></label>
+          <button className="secondary" disabled={busy}>Find recipient</button></form>
+        {recipient && <div><p className="break-all">{recipient.username} · {recipient.id}</p>
+          <button className="primary mt-2" disabled={busy} onClick={share}>Confirm share</button></div>}
+        <h3 className="font-semibold">Permissions</h3>
+        {!resource.data.length && <p className="muted">No recipients yet.</p>}
+        {resource.data.map(g => <div className="border-t pt-3" key={g.recipient_id}>
+          <p className="break-all">{g.recipient_id}</p><p>{g.active ? 'Active' : 'Revoked'}</p>
+          {g.active && (revoking === g.recipient_id ? <div className="flex gap-2">
+            <button className="danger" disabled={busy} onClick={() => revoke(g.recipient_id)}>Confirm revocation</button>
+            <button className="secondary" disabled={busy} onClick={() => setRevoking('')}>Cancel</button></div> :
+            <button className="secondary" disabled={busy} onClick={() => setRevoking(g.recipient_id)}>Revoke access</button>)}</div>)}</>)}
+      {message && <p role="status">{message}</p>}{error && <p role="alert">{error}</p>}
+      <button className="secondary" disabled={busy} onClick={onClose}>Close</button>
+    </div></dialog>
+}

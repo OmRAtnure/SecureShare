@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+:root {
+  font-family: Inter, "Segoe UI", sans-serif;
+  color: #202923;
+  background: #f8f8f4;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+@layer components {
+  h1 { @apply text-3xl font-semibold tracking-tight; }
+  h2 { @apply text-lg font-semibold; }
+  .panel { @apply rounded-xl border border-[#e1e7df] bg-white p-5 sm:p-6; }
+  .muted { @apply text-sm text-[#5e6d63]; }
+  main a { @apply font-medium text-[#245c45] underline-offset-4 hover:underline; }
+  .primary, .secondary, .danger { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold; }
+  .primary { @apply bg-[#245c45] text-white hover:bg-[#194b36]; }
+  .secondary { @apply border border-[#cdd8ce] bg-white text-[#245c45] hover:bg-[#f4f8f4]; }
+  .danger { @apply bg-red-800 text-white; }
+  button:disabled { @apply cursor-not-allowed opacity-50; }
+  label { @apply block text-sm font-medium; }
+  input:not([type=file]), select { @apply mt-1 block w-full rounded-lg border border-[#cbd5cb] bg-white px-3 py-2; }
+  [role=alert] { @apply rounded-lg bg-red-50 p-3 text-sm text-red-800; }
+  :focus-visible { outline: 2px solid #337351; outline-offset: 3px; }
+  table { @apply w-full text-left text-sm; }
+  th, td { @apply border-b border-[#e5eae4] px-3 py-3 align-top; }
+  th { @apply font-medium text-[#58675d]; }
+  dialog { @apply m-auto max-h-[85vh] w-[min(94vw,42rem)] overflow-auto rounded-xl border border-[#dce3db] bg-white p-6; }
+  dialog::backdrop { background: rgb(20 37 28 / 45%); }
+}
