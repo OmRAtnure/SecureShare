@@ -23,6 +23,6 @@ export default function MyFiles({ shared = false }) {
       <label>File type (extension)<select value={type} onChange={e => setType(e.target.value)}>
         <option value="">All files</option>{types.map(t => <option key={t}>{t}</option>)}</select></label>
       <button className="secondary" disabled={files.loading} onClick={files.reload}>Refresh</button></div>
-      <ResourceState resource={files} />{rows && <FileTable files={rows} empty={search || type ? 'No files match your filters.' :
+      <ResourceState resource={files} />{rows && <FileTable files={rows} shared={shared} empty={search || type ? 'No files match your filters.' :
         shared ? 'No files are currently shared with you.' : 'No files yet. Upload your first file.'} />}</section></div>
 }

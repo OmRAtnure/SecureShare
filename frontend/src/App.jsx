@@ -11,6 +11,7 @@ import IntegrityLogs from './pages/IntegrityLogs'
 import UploadFile from './pages/UploadFile'
 import AuthPage from './pages/AuthPage'
 import FileDetails from './pages/FileDetails'
+import FilePreview from './pages/FilePreview'
 
 function ProtectedWorkspace() {
   const identity = useResource('/auth/me')
@@ -69,6 +70,7 @@ export default function App() {
         <Route path="my-files" element={<MyFiles />} />
         <Route path="shared-files" element={<MyFiles key="shared" shared />} />
         <Route path="files/:id" element={<FileDetails key={location.pathname} />} />
+        <Route path="files/:id/preview" element={<FilePreview key={location.pathname} />} />
         <Route path="integrity-logs" element={<IntegrityLogs />} />
         <Route path="upload" element={<UploadFile />} />
       </Route>

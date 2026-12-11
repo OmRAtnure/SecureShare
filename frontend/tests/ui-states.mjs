@@ -65,6 +65,44 @@ test('revoked bearer returned by route check clears the private workspace', asyn
   await page.getByText('Your session has ended. Sign in again.').waitFor()
   assert.equal(await page.getByRole('navigation').count(), 0)
 })
+
+test('a view-only recipient navigates raster pages and loses the image on a rejected session', async t => {
+  const file = { id: 'item', owner_id: 'another', name: 'manual.pdf', status: 'COMPLETED', size: 20,
+    effective_permission: 'VIEW_ONLY', verification: 'VERIFIED', created_at: '2026-01-01T00:00:00Z' }
+  let expired = false
+  const page = await fixture(t, async (route, path) => {
+    if (path === '/files') await route.fulfill({ json: [file] })
+    else if (path === '/files/item') await route.fulfill({ json: file })
+    else if (path === '/files/item/integrity') await route.fulfill({ json: { chain_id: 31337 } })
+    else if (path === '/files/item/preview') await route.fulfill({ json: { ...file, pages: 2 } })
+    else if (path.startsWith('/files/item/preview/')) {
+      if (expired) await route.fulfill({ status: 401, json: { detail: 'Invalid credentials' } })
+      else await route.fulfill({ contentType: 'image/png', body: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j9p8AAAAASUVORK5CYII=', 'base64') })
+    } else return false
+    return true
+  })
+  await page.getByRole('link', { name: 'Shared With Me' }).click()
+  await page.getByRole('cell', { name: 'View Only' }).waitFor()
+  await page.getByRole('link', { name: file.name, exact: true }).click()
+  await page.getByRole('button', { name: 'Verify integrity' }).waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Download', exact: true }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: 'Share / manage access' }).count(), 0)
+  await page.getByRole('link', { name: 'Preview file' }).click()
+  const image = page.getByRole('img', { name: 'Rendered page 1' })
+  await image.waitFor()
+  const previous = await image.getAttribute('src')
+  assert.match(previous, /^blob:/)
+  await page.getByRole('button', { name: 'Next' }).click()
+  await page.getByRole('img', { name: 'Rendered page 2' }).waitFor()
+  assert.equal(await page.evaluate(async url => {
+    try { await fetch(url); return false } catch { return true }
+  }, previous), true)
+  expired = true
+  await page.getByRole('button', { name: 'Previous' }).click()
+  await page.waitForURL('**/login')
+  assert.equal(await page.getByRole('img').count(), 0)
+})
 test('network failure during logout ends local access and reports unconfirmed revocation', async t => {
   const page = await fixture(t, async (route, path) => {
     if (path !== '/auth/logout') return false

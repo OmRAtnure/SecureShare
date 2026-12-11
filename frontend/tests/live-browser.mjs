@@ -3,11 +3,13 @@ import assert from 'node:assert/strict'
 import { randomUUID, createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright-core'
+import { makePdf, checkPreview, previewExamples, inspectFixture } from './preview-checks.mjs'
 
 const origin = 'http://127.0.0.1:5173'
 const browser = await chromium.launch({ channel: 'msedge', headless: true })
-const filename = 'browser-' + randomUUID() + '.bin'
-const payload = Buffer.alloc(5 * 1048576 + 1024, 83)
+const previews = process.argv.includes('--previews')
+const filename = 'browser-' + randomUUID() + (previews ? '.pdf' : '.bin')
+const payload = previews ? await makePdf(browser) : Buffer.alloc(5 * 1048576 + 1024, 83)
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
 let step = 'registration'
 let owner, recipient, fileId, deleted = false
@@ -68,38 +70,87 @@ try {
   assert.equal(body.status, 'COMPLETED', 'Backend did not confirm upload')
   await page.getByText('Upload completed.').waitFor()
   await page.getByRole('link', { name: 'My Files', exact: true }).click()
-  await page.getByRole('link', { name: filename }).click()
+  await page.getByRole('link', { name: filename, exact: true }).click()
   step = 'replica and chain details'
-  await page.getByText('4 confirmed replicas · Target 2 per chunk').waitFor()
+  const pins = previews ? 2 : 4
+  await page.getByText(pins + ' confirmed replicas · Target 2 per chunk').waitFor()
   await page.getByText('Transaction hash', { exact: true }).waitFor()
-  assert.equal(await page.getByRole('cell', { name: 'PINNED', exact: true }).count(), 4)
+  assert.equal(await page.getByRole('cell', { name: 'PINNED', exact: true }).count(), pins)
   step = 'owner verification and download'
   await page.getByRole('button', { name: 'Verify integrity' }).click()
   await page.getByText(/Verification result:/).waitFor()
   await download(page)
   const base = '/files/' + fileId
+  if (previews) {
+    await checkPreview(page, false)
+    assert.equal((await api(recipient, base + '/preview/1')).status, 404)
+  }
   assert.equal((await api(recipient, base + '/download')).status, 404)
   step = 'username sharing and recipient download'
   await page.getByRole('button', { name: 'Share / manage access' }).click()
   await page.getByLabel('Recipient username').fill(recipient.username)
   await page.getByRole('button', { name: 'Find recipient' }).click()
+  assert.equal(await page.getByLabel('Share permission').inputValue(), 'VIEW_ONLY')
+  if (!previews) await page.getByLabel('Share permission').selectOption('VIEW_DOWNLOAD')
   await page.getByRole('button', { name: 'Confirm share' }).click()
   await page.getByText('Active', { exact: true }).waitFor()
+  await page.getByText(recipient.username, { exact: true }).waitFor()
   await recipient.page.getByRole('link', { name: 'Shared With Me' }).click()
-  await recipient.page.getByRole('link', { name: filename }).click()
+  await recipient.page.getByRole('link', { name: filename, exact: true }).click()
   await recipient.page.getByText('Chain ID', { exact: true }).waitFor()
   assert.equal(await recipient.page.getByRole('button', { name: 'Delete file' }).count(), 0)
   assert.equal((await api(recipient, base + '/replicas')).status, 404)
+  let initial
+  if (previews) {
+    initial = inspectFixture(fileId)
+    assert.equal(initial.envelopes, 2)
+    assert.equal((await api(recipient, base + '/download')).status, 403)
+    assert.equal(await recipient.page.getByRole('button', { name: 'Download', exact: true }).count(), 0)
+    await checkPreview(recipient.page, true)
+    await page.getByLabel('Permission for ' + recipient.username).selectOption('VIEW_DOWNLOAD')
+    await page.getByText(/now has View & Download access/).waitFor()
+    await recipient.page.getByRole('link', { name: 'Shared With Me' }).click()
+    await recipient.page.getByText('View & Download', { exact: true }).waitFor()
+    await recipient.page.getByRole('link', { name: filename, exact: true }).click()
+    await checkPreview(recipient.page, false)
+  }
   await download(recipient.page)
+  if (previews) {
+    await page.getByLabel('Permission for ' + recipient.username).selectOption('VIEW_ONLY')
+    await page.getByText(/now has View Only access/).waitFor()
+    assert.equal((await api(recipient, base + '/download')).status, 403)
+    assert.equal((await api(recipient, base + '/preview/1')).status, 200)
+    assert.equal(inspectFixture(fileId).fingerprint, initial.fingerprint)
+  }
   step = 'access revocation'
   await page.getByRole('button', { name: 'Revoke access' }).click()
   await page.getByRole('button', { name: 'Confirm revocation' }).click()
   await page.getByText('Revoked', { exact: true }).waitFor()
+  if (previews) {
+    assert.equal(inspectFixture(fileId).envelopes, 1)
+    for (const path of ['/preview', '/preview/1', '/download']) assert.equal((await api(recipient, base + path)).status, 404)
+  }
   await page.getByRole('button', { name: 'Close' }).click()
-  await recipient.page.getByRole('button', { name: 'Download', exact: true }).click()
-  await recipient.page.getByText('File unavailable', { exact: true }).first().waitFor()
+  if (previews) await recipient.page.getByRole('link', { name: 'Preview file', exact: true }).click()
+  else await recipient.page.getByRole('button', { name: 'Download', exact: true }).click()
+  await recipient.page.getByRole('alert').filter({ hasText: 'File unavailable' }).first().waitFor()
   await recipient.page.getByRole('link', { name: 'Shared With Me' }).click()
   await recipient.page.getByText('No files are currently shared with you.').waitFor()
+  if (previews) {
+    await page.getByRole('button', { name: 'Share / manage access' }).click()
+    await page.getByLabel('Recipient username').fill(recipient.username)
+    await page.getByRole('button', { name: 'Find recipient' }).click()
+    await page.getByRole('button', { name: 'Confirm share' }).click()
+    await page.getByText('Active', { exact: true }).waitFor()
+    await page.getByRole('button', { name: 'Close' }).click()
+    assert.equal((await api(recipient, base + '/preview/1')).status, 200)
+    const restored = inspectFixture(fileId)
+    assert.equal(restored.envelopes, 2)
+    assert.notEqual(restored.fingerprint, initial.fingerprint)
+    for (const action of ['PREVIEW', 'CHANGE_PERMISSION', 'REVOKE', 'SHARE']) assert.ok(restored.actions.includes(action))
+    step = 'PNG, TXT and CSV live API previews'
+    await previewExamples(browser, origin, owner, recipient)
+  }
   step = 'deletion preview and confirmation'
   await page.getByRole('button', { name: 'Delete file' }).click()
   await page.getByText(/Chunk 0 .*remove recorded pin/).first().waitFor()
@@ -108,10 +159,11 @@ try {
   deleted = true
   step = 'audit history and logout'
   await page.getByRole('link', { name: 'Activity' }).click()
-  await page.getByRole('cell', { name: 'DELETE', exact: true }).waitFor()
+  await page.getByRole('cell', { name: 'DELETE', exact: true }).first().waitFor()
   await signOut(owner)
   await signOut(recipient)
-  console.log('PASS: two Edge sessions, protected routes, registration, login, empty states, two-chunk upload, four pins, local receipt, verification, matching owner and recipient SHA-256, sharing, denial, revocation, deletion, audit and logout replay.')
+  console.log('PASS: two Edge sessions, local receipt, verified downloads, sharing, revocation, cleanup, audit and logout replay.')
+  if (previews) console.log('PASS: PDF preview, raster watermark, page navigation, upgrade/downgrade, 403/404, envelope checks, re-share and image/text/CSV API previews.')
   console.log('Payload bytes:', payload.length, 'SHA-256:', digest(payload))
 } catch (error) {
   console.error('Live browser check failed during ' + step + ' (' + error.name + ').')

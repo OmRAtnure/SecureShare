@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { request, transferTimeout } from '../services/api'
 import { useResource } from '../services/useResource'
 import ResourceState from './ResourceState'
+import { labels } from '../services/permissions'
 
 export default function FileDialog({ file, mode, onClose, onDeleted, onDenied }) {
   const dialog = useRef(null)
@@ -10,6 +11,7 @@ export default function FileDialog({ file, mode, onClose, onDeleted, onDenied })
   const resource = useResource(base + (deleting ? '/deletion-preview' : '/permissions'))
   const [username, setUsername] = useState('')
   const [recipient, setRecipient] = useState(null)
+  const [level, setLevel] = useState('VIEW_ONLY')
   const [revoking, setRevoking] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -38,10 +40,11 @@ export default function FileDialog({ file, mode, onClose, onDeleted, onDenied })
   }
   function share() {
     run(async () => {
-      const grant = await request(base + '/share', { method: 'POST', data: { recipient_id: recipient.id } })
+      const grant = await request(base + '/share', { method: 'POST', data: { recipient_id: recipient.id, permission_level: level } })
       if (!grant.active) throw new Error('The server did not confirm access.')
       setMessage('Access confirmed for ' + recipient.username + '.')
       setRecipient(null)
+      setLevel('VIEW_ONLY')
       setUsername('')
       resource.reload()
     })
@@ -51,6 +54,15 @@ export default function FileDialog({ file, mode, onClose, onDeleted, onDenied })
       await request(base + '/share/' + id, { method: 'DELETE' })
       setRevoking('')
       setMessage('Access revoked.')
+      resource.reload()
+    })
+  }
+  function change(grant, permission_level) {
+    run(async () => {
+      const updated = await request(base + '/share/' + grant.recipient_id, {
+        method: 'PATCH', data: { permission_level },
+      })
+      setMessage(updated.recipient_username + ' now has ' + labels[updated.permission_level] + ' access.')
       resource.reload()
     })
   }
@@ -74,12 +86,17 @@ export default function FileDialog({ file, mode, onClose, onDeleted, onDenied })
           pattern="[a-zA-Z0-9_.\-]{3,64}" disabled={busy}
           onChange={e => { setUsername(e.target.value); setRecipient(null) }} /></label>
           <button className="secondary" disabled={busy}>Find recipient</button></form>
-        {recipient && <div><p className="break-all">{recipient.username} · {recipient.id}</p>
+        {recipient && <div><p className="break-all">{recipient.username}</p>
+          <label>Share permission<select disabled={busy} value={level} onChange={e => setLevel(e.target.value)}>
+            <option value="VIEW_ONLY">View Only</option><option value="VIEW_DOWNLOAD">View &amp; Download</option></select></label>
           <button className="primary mt-2" disabled={busy} onClick={share}>Confirm share</button></div>}
         <h3 className="font-semibold">Permissions</h3>
         {!resource.data.length && <p className="muted">No recipients yet.</p>}
         {resource.data.map(g => <div className="border-t pt-3" key={g.recipient_id}>
-          <p className="break-all">{g.recipient_id}</p><p>{g.active ? 'Active' : 'Revoked'}</p>
+          <p className="break-all font-semibold">{g.recipient_username}</p><p>{g.active ? 'Active' : 'Revoked'}</p>
+          {g.active ? <label>Permission for {g.recipient_username}<select disabled={busy} value={g.permission_level}
+            onChange={e => change(g, e.target.value)}><option value="VIEW_ONLY">View Only</option>
+            <option value="VIEW_DOWNLOAD">View &amp; Download</option></select></label> : <p>{labels[g.permission_level]}</p>}
           {g.active && (revoking === g.recipient_id ? <div className="flex gap-2">
             <button className="danger" disabled={busy} onClick={() => revoke(g.recipient_id)}>Confirm revocation</button>
             <button className="secondary" disabled={busy} onClick={() => setRevoking('')}>Cancel</button></div> :

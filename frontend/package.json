@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "test": "node --test tests/workspace.test.mjs",
     "test:browser": "node tests/live-browser.mjs",
+    "test:previews": "node tests/live-browser.mjs --previews",
     "preview": "vite preview"
   },
   "dependencies": {

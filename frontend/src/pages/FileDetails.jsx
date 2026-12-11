@@ -7,6 +7,7 @@ import { size, date } from '../services/format'
 import ResourceState from '../components/ResourceState'
 import FileDialog from '../components/FileDialog'
 import ReplicaDetails from './StorageNodes'
+import { labels } from '../services/permissions'
 
 function Integrity({ id }) {
   const record = useResource('/files/' + id + '/integrity')
@@ -56,7 +57,10 @@ export default function FileDetails() {
         <p className="muted break-all">File ID · {file.id}</p><p>{size(file.size)} · Uploaded {date(file.created_at)}</p>
         <p>Status <strong>{file.status}</strong> · Last verification <strong>{file.verification}</strong></p>
         <div className="flex flex-wrap gap-2">{file.status === 'COMPLETED' && <>
-          <button className="primary" disabled={busy} onClick={() => act(true)}>Download</button>
+          <Link className="primary" to={'/files/' + id + '/preview'}>Preview file</Link>
+          <span className="self-center">{labels[file.effective_permission]}</span>
+          {(owner || file.effective_permission === 'VIEW_DOWNLOAD') &&
+            <button className="secondary" disabled={busy} onClick={() => act(true)}>Download</button>}
           <button className="secondary" disabled={busy} onClick={() => act(false)}>Verify integrity</button>
           {owner && <button className="secondary" disabled={busy} onClick={() => setMode('share')}>Share / manage access</button>}</>}
           {owner && file.status !== 'DELETED' && <button className="secondary" disabled={busy} onClick={() => setMode('delete')}>
