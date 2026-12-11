@@ -1,5 +1,33 @@
 # SecureShare implementation handoff
 
+## Recipient permission levels and protected previews, 12 December 2026
+
+The API enforces owner, view-only and view-and-download access. Manage Access shows usernames and supports in-place permission changes. The viewer requests verified metadata and one raster page at a time with the user's bearer token. Restricted pages contain server-rendered viewer and time watermarks. [Contracts and manual Postman requests](API_DOCUMENTATION.md#test-protected-previews-in-postman) · [Trust boundary and limits](SECURITY.md#preview-access)
+
+**Neon migration.** The transactional upgrade to `0004_permission_levels` compared the old columns of every application row before committing. Counts and row fingerprints matched across eleven tables. Both old grants received VIEW_DOWNLOAD, one active and one revoked. Preserved counts were 7 users, 7 user-key records, 2 files, 5 chunks, 10 replicas, 2 manifests, 2 envelopes, 2 grants, 2 chain records, 39 audit events and 4 revoked tokens. Readiness returned 200 after the API restart. On resume, the configured database was still on 0004.
+
+**Automated verification.** The full live-enabled Python 3.12 run passed 63 tests in 257.18 seconds with two dependency deprecation warnings. Three additional fixture cases checked unsupported, malformed and oversized previews and preservation of the downloadable original. After those additions the default suite passed 60 tests with six opt-in skips in 28.35 seconds. Frontend unit tests passed 4/4. Edge with controlled responses passed 5/5, including PNG page navigation, released Blob URLs and token rejection. ESLint passed and Vite built 2,297 modules. The project environment passed pip check.
+
+**Interrupted run.** On resume the earlier Edge run had left one disposable PDF completed with a view-only share. The file-scoped cleanup service released its two managed pins. Its tombstone reports DELETED with both replica records REMOVED. Test accounts, audit records and immutable local commitments follow normal application retention.
+
+**Live browser and API verification.** Two separate Edge sessions registered users and opened both pages of a 23,785-byte PDF. The browser checked the PNG response signature and no-store header, tested for rasterized watermark glyphs on the restricted rendition, and compared both authorized original downloads with source SHA-256 `911bf8e11d0fe2de6d789446d31791348c305689ed11d66128de0f6e6ada51a4`. The owner used the username-based form to share, upgrade, downgrade, revoke and share again. Direct API checks returned 403 on view-only download and 404 on revoked metadata/preview access and download as covered by the browser and backend suites. A scoped Neon inspection confirmed unchanged custody and integrity records across level changes, removal of the recipient envelope on revocation and a fresh envelope after re-sharing. Sign-out and token replay checks passed for both sessions.
+
+The same live run uploaded PNG, TXT and CSV fixtures and checked each view-only PNG response through the API. Final Neon inspection counted four DELETED fixture files and eight REMOVED managed replica records. Readiness returned 200. During the first resumed test, the revocation assertion used an exact text match on an alert that also included a Retry button. The server had already denied access. That fixture was cleaned up, the selector was corrected, and the complete subsequent run exited 0.
+
+**Operational limits.** The requested live workflow completed on Windows with Edge, Neon, Pinata, Filebase and loopback Hardhat. Timeout, malformed input and size-limit rejection were tested with controlled fixtures. This run did not simulate a production sandbox or quantify sustained load. A restricted recipient can retain rendered pixels. File verification and provider retrieval run again on every preview page.
+
+### Changed-file inventory
+
+| Area | Paths |
+|---|---|
+| Backend API and access | `backend/app/api/v1/routes.py`, `backend/app/main.py`, `backend/app/models/tables.py`, `backend/app/schemas/api.py`, `backend/app/services/files.py` |
+| Rendering and dependencies | `backend/app/services/preview.py`, `backend/app/services/preview_worker.py`, `backend/requirements.txt`, `backend/requirements.lock` |
+| Migration | `backend/migrations/env.py`, `backend/migrations/versions/0004_permission_levels.py`, `backend/scripts/migrate_permissions.py` |
+| Backend tests | Under `backend/tests/`: `test_database.py`, `test_live_logout.py`, `test_workflows.py`, `test_previews.py`, `inspect_preview_fixture.py` |
+| Frontend | `frontend/package.json`, `frontend/src/App.jsx`, `components/FileDialog.jsx`, `components/FileTable.jsx`, `pages/FileDetails.jsx`, `pages/FilePreview.jsx`, `pages/MyFiles.jsx`, `services/permissions.js` and `services/useResource.js` under `frontend/src/` |
+| Edge tests | Under `frontend/tests/`: `live-browser.mjs`, `preview-checks.mjs`, `ui-states.mjs` |
+| Documentation | `README.md`, `PROJECT_SPEC.md`, and the API, architecture, schema, security, testing and implementation progress documents under `docs/` |
+
 ## React workspace integration, 11 December 2026
 
 The imported frontend contained a React Router shell, sidebar and navbar, dashboard cards, file filters, sharing and deletion dialogs, and a drag-and-drop picker. The records and action feedback were local samples. Activity and incoming shares were placeholders, and the storage prototype described three fictional nodes. Tailwind and its Vite plugin were already declared. There was no nested frontend repository. Git ignores dependency trees, build outputs and actual environment files.
@@ -32,7 +60,7 @@ The first browser attempt selected a file before the upload-limit request finish
 
 ## Per-token logout
 
-The development database is on revision `0003_revoked_tokens`. Migration preserved all previous table counts and Alembic reported no schema drift. The reset utility derives its scope from ORM metadata; its read-only preview included all eleven application tables.
+At the logout milestone the development database reached revision `0003_revoked_tokens`. Migration preserved all previous table counts and Alembic reported no schema drift. The reset utility derives its scope from ORM metadata. Its read-only preview included all eleven application tables.
 
 Login adds a UUID4 token identifier. The shared authentication dependency validates the JWT and checks the identifier in Neon for every protected request. Logout commits one revocation and one audit event atomically. Previously issued tokens without a token identifier require a new login. In-flight requests may finish.
 

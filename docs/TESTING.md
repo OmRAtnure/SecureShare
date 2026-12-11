@@ -1,5 +1,30 @@
 # Tests and measured results
 
+## Permission levels and preview rendering
+
+Use the project interpreter from the repository root. Start the migrated API, Vite and the existing loopback Hardhat registry before running the Edge tests. The two live commands below use the configured Neon branch and pinning accounts. They create disposable registrations, files and audit history.
+
+```powershell
+Set-Location E:\BE_final_year_Project
+.\.venv\Scripts\python.exe -m pytest backend/tests -q --tb=no -p no:logging
+npm.cmd --prefix frontend run lint
+npm.cmd --prefix frontend run build
+npm.cmd --prefix frontend test
+node --test frontend/tests/ui-states.mjs
+# Real Edge, FastAPI, Neon, Pinata, Filebase and Hardhat
+npm.cmd --prefix frontend run test:previews
+# Full Python suite, including its six opt-in cases
+$env:RUN_LIVE = '1'
+$env:RUN_LIVE_DB = '1'
+$env:RUN_LIVE_PINATA = '1'
+$env:RUN_LOCAL_CHAIN = '1'
+.\.venv\Scripts\python.exe -m pytest backend/tests -q --tb=no -p no:logging
+```
+
+The Python tests exercise the actual worker for each supported format, reject invalid or oversized inputs and test permissions around the verified retrieval pipeline. The isolated file workflow tests use fake provider and registry adapters while exercising real cryptographic operations. The migration test uses a connection-local PostgreSQL temporary table containing an active and a revoked grant. The default Edge state tests control API responses, including 401 during page navigation and release of the previous Blob URL.
+
+The opt-in preview browser test generates a two-page PDF and drives two independent Edge sessions. Direct API calls check denial status codes and representative image, TXT and CSV responses. Read-only fixture inspection compares the stored chunks, manifests, envelopes, replica identities and chain receipt across permission changes. Results and the scope of cleanup are in the [implementation record](IMPLEMENTATION_PROGRESS.md).
+
 ## JWT revocation
 
 The focused auth and offline migration run passed 11 tests. The final full backend run passed **43 tests, with two dependency warnings, in 273.27 seconds**. All four live switches were enabled. Neon, Pinata, Filebase and the loopback Hardhat registry were exercised. The FastAPI workflow tests used the in-process application client. A separate request to the running Uvicorn server returned HTTP 200 from `/ready`.

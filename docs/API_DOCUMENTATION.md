@@ -12,9 +12,12 @@ Base URL `http://127.0.0.1:8000`. [Swagger UI](http://127.0.0.1:8000/docs) lists
 | POST /api/v1/files/upload | Multipart field `file`. Optional UUID header `Idempotency-Key`. Returns the completed file, 201. |
 | GET /api/v1/files | Owned files and completed files shared with the requester. Optional `limit` and `offset`. |
 | GET /api/v1/files/{id} | Accessible metadata and upload status. |
-| GET /api/v1/files/{id}/download | Verified file bytes with a safe attachment name. |
-| POST /api/v1/files/{id}/share | Owner submits JSON `{"recipient_id":"<registered-user-uuid>"}`. Adds a grant and key envelope atomically. |
-| GET /api/v1/files/{id}/permissions | Owner retrieves active and revoked grants. |
+| GET /api/v1/files/{id}/download | Verified original bytes for the owner or an active VIEW_DOWNLOAD grant. An active VIEW_ONLY grant receives 403. |
+| POST /api/v1/files/{id}/share | Owner submits recipient_id and optional permission_level. Omission defaults to VIEW_DOWNLOAD. Repeating the same active level is idempotent. Requesting a different level on an active grant returns 409. |
+| PATCH /api/v1/files/{id}/share/{recipient_id} | Owner sends a required permission_level. Updates an active grant in place and returns the updated grant. Missing or inactive grant returns 404. |
+| GET /api/v1/files/{id}/permissions | Owner retrieves active and revoked grants with recipient_id, recipient_username, permission_level and active. |
+| GET /api/v1/files/{id}/preview | Verified preview metadata with name, type, pages, available and effective_permission. |
+| GET /api/v1/files/{id}/preview/{page} | One-based rendered page, image/png and Cache-Control no-store. View-only pages include a server-side watermark. |
 | DELETE /api/v1/files/{id}/share/{recipient_id} | Owner revokes access and removes the envelope, 204. |
 | POST /api/v1/files/{id}/verify | Runs the download verification pipeline and discards the verified plaintext. |
 | GET /api/v1/files/{id}/integrity | Stored commitment, receipt metadata and last verification outcome. |
@@ -57,3 +60,28 @@ Both endpoints require the existing bearer token and use the same revocation che
 | `GET /api/v1/upload-config` | `{"max_upload_bytes":104857600}` with the configured byte limit | Read from the server's active settings. |
 
 Lookup supports authenticated individual account discovery. There is no prefix search or directory listing. An authenticated caller can test individual guesses. The current single-machine service has no per-client rate limiter. Existing upload, permission and token schemas remain compatible.
+
+## Test protected previews in Postman
+
+Set the local variable `base` to `http://127.0.0.1:8000/api/v1` for this table. Use secret local variables for passwords and tokens. Owner and Guest mean Bearer Token authorization with `{{ownerToken}}` and `{{guestToken}}`, respectively. For raw JSON select `application/json`. File listing and detail include `effective_permission` as OWNER, VIEW_ONLY or VIEW_DOWNLOAD.
+
+| Request | Authorization and body | Expected |
+|---|---|---|
+| `POST {{base}}/auth/register` twice | No auth. `{"username":"{{ownerName}}","password":"{{password}}"}`, then use `{{guestName}}` | 201 for each disposable account |
+| `POST {{base}}/auth/login` twice | No auth. x-www-form-urlencoded fields `username` and `password` for each account | Save each access_token locally |
+| `POST {{base}}/files/upload` | Owner. form-data field `file` of type File, choose a disposable PDF | 201 COMPLETED. Save id as `fileId` |
+| `GET {{base}}/files/{{fileId}}/preview/1` and `GET {{base}}/files/{{fileId}}/download` | Owner, no body | A PNG rendition and the original PDF, respectively |
+| `GET {{base}}/users/lookup?username={{guestName}}` | Owner | Save id as `guestId` |
+| `POST {{base}}/files/{{fileId}}/share` | Owner. `{"recipient_id":"{{guestId}}","permission_level":"VIEW_ONLY"}` | 200, recipient username and active grant |
+| `GET {{base}}/files/{{fileId}}/permissions` | Owner | Username, UUID, permission level and status |
+| `GET {{base}}/files/{{fileId}}/preview` | Guest | 200, page count and VIEW_ONLY |
+| `GET {{base}}/files/{{fileId}}/preview/1` | Guest | 200, watermarked PNG |
+| `GET {{base}}/files/{{fileId}}/download` | Guest | 403 |
+| `PATCH {{base}}/files/{{fileId}}/share/{{guestId}}` | Owner. `{"permission_level":"VIEW_DOWNLOAD"}` | 200. Repeat guest preview and download. Use Send and Download, then compare SHA-256 with the source |
+| Same PATCH | Owner. `{"permission_level":"VIEW_ONLY"}` | 200. Guest download returns 403 again |
+| `DELETE {{base}}/files/{{fileId}}/share/{{guestId}}` | Owner | 204. Guest metadata, verify, preview and download return 404 |
+| Repeat POST share | Owner, same view-only body | Active grant with a fresh envelope. Guest preview succeeds |
+| `GET {{base}}/audit` | Owner, then guest | Actor-scoped share, change, revoke, preview and denial history |
+| `GET {{base}}/files/{{fileId}}/deletion-preview`, then `DELETE {{base}}/files/{{fileId}}?confirm={{fileId}}` | Owner, disposable file only | Inspect managed cleanup according to returned status |
+
+Use the same preview requests for supported images, TXT and CSV. Unsupported types return 415. Size and complexity limits return 413. Invalid page syntax, malformed or password-protected input and worker timeout return 422. A positive page beyond the document returns 404. A busy renderer returns 429. Integrity and storage failures retain the verified retrieval pipeline's 409 or 503 response.

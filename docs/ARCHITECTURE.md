@@ -1,5 +1,13 @@
 # Architecture
 
+## Protected previews
+
+For each preview metadata or page request, FastAPI authenticates the user, locks the file row and resolves the current grant. For supported input it verifies the signed manifest and Hardhat commitment, retrieves and verifies replicated ciphertext, recovers the DEK with the requester's envelope, and authenticates the decryption. It holds the row lock through rendering and the delivery audit, serializing permission changes against preview generation.
+
+A one-shot worker reads the verified temporary file. PDFium rasterizes the requested PDF page. Pillow decodes still images, draws text and CSV tables, applies any watermark and produces a new PNG. The standard pypdfium2 wheel omits the optional JavaScript/XFA build. The worker does not initialize forms, execute embedded actions or install external-resource fetching callbacks. Each process handles one request, avoiding concurrent PDFium calls inside a process. The API releases the temporary plaintext and returns the result directly to the authenticated browser.
+
+The tested Windows Python 3.12 wheels are Pillow 13.0.0 and pypdfium2 5.15.2. Pillow uses MIT-CMU. The pypdfium2 binding offers Apache-2.0 or BSD-3-Clause terms. Retain the PDFium and third-party notices distributed with its binary wheel when redistributing the software. [Pillow licensing](https://pillow.readthedocs.io/en/stable/about.html#license) · [PDFium wheel and licenses](https://pypi.org/project/pypdfium2/)
+
 The trusted FastAPI process authenticates a user, enforces permission checks and performs cryptographic operations. Neon holds queryable metadata and encrypted key material. Pinata and Filebase independently receive identical encrypted chunk bytes. Hardhat holds file IDs, versions, registration times and commitments.
 
 ```mermaid

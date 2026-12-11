@@ -173,7 +173,7 @@ BE_final_year_Project/
 
 Adjust the structure if technically necessary, but maintain clear separation of responsibilities.
 
-Maintain the React and Vite workspace in frontend/. Implement the current two-provider design in docs/REPLICATION.md. Edge computing, client-side encryption and separate view/download grants are outside this phase.
+Maintain the React and Vite workspace in frontend/. The current scope includes owner-managed VIEW_ONLY and VIEW_DOWNLOAD grants, server-side authorization, and raster previews of verified files. Apply the two-provider design in docs/REPLICATION.md. Client-side encryption remains a future enhancement. Edge computing is outside the project scope.
 
 ---
 
@@ -560,6 +560,9 @@ GET    /api/v1/files/{file_id}/download
 
 POST   /api/v1/files/{file_id}/share
 GET    /api/v1/files/{file_id}/permissions
+PATCH  /api/v1/files/{file_id}/share/{recipient_id}
+GET    /api/v1/files/{file_id}/preview
+GET    /api/v1/files/{file_id}/preview/{page}
 DELETE /api/v1/files/{file_id}/share/{recipient_id}
 
 POST   /api/v1/files/{file_id}/verify

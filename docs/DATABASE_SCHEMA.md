@@ -1,6 +1,8 @@
 # Neon schema
 
-Current revision `0003_revoked_tokens` adds the eleventh application table. Its UUID primary key `jti` identifies one signed access token. Each row stores a required, indexed `user_id` foreign key to `users.id`, an indexed `expires_at` copied from the token, and a server-generated `revoked_at`. Both timestamps include the timezone. The row and its successful logout audit event commit together. The reset utility includes this table through SQLAlchemy metadata.
+Revision `0004_permission_levels` adds the required string column `access_permissions.permission_level`. PostgreSQL defaults it to `VIEW_DOWNLOAD` and enforces the two allowed values with `ck_permission_level`. Existing active and inactive grants retain their previous level of access. The file/recipient pair remains unique. PATCH changes the active grant under a file lock. Re-sharing a revoked grant creates a new envelope and applies the selected level. Downgrade refuses to widen an active view-only grant. The upgrade utility compares all pre-existing row values on all eleven application tables before committing. [Migration verifier](../backend/scripts/migrate_permissions.py)
+
+Revision `0003_revoked_tokens` added the eleventh application table. Its UUID primary key `jti` identifies one signed access token. Each row stores a required, indexed `user_id` foreign key to `users.id`, an indexed `expires_at` copied from the token, and a server-generated `revoked_at`. Both timestamps include the timezone. The row and its successful logout audit event commit together. The reset utility includes this table through SQLAlchemy metadata.
 
 For periodic maintenance, an operator can run the following statement in the Neon SQL Editor on the development database. The one-day grace period keeps recently expired entries through minor clock differences. Audit history is retained.
 

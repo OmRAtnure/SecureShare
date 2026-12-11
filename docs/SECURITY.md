@@ -1,5 +1,15 @@
 # Security boundary and limitations
 
+## Preview access
+
+An active view-only recipient may inspect authorized metadata, verify integrity and request derived raster pages. The original download route rechecks the database grant and returns 403 to that recipient. Unrelated and revoked users receive 404 for protected file operations. Missing, expired and revoked JWTs return 401. A request already authorized may finish. Downgrades and revocation cannot recall previously delivered plaintext or pixels.
+
+View-only pages carry visible server-rendered bands and a footer containing SecureShare, the viewer's username and UTC time. A recipient can save the rendered image, capture a screenshot, photograph the screen, use OCR or transcribe visible information. Each page requires a new verified retrieval. Preview data has no persistent cache, static route or provider upload.
+
+The renderer uses a clean temporary working directory and a minimal environment without backend credentials. The Windows Job Object limits committed process memory to 384 MiB and restricts the job to one process. The parent enforces a 12-second render deadline and two concurrent previews per API process. The worker inherits the service account's OS filesystem and network privileges. These process and resource controls provide partial isolation. [Windows Job Objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)
+
+PDFs and still images are limited to 16 MiB, decoded images to 16 million pixels, and documents to 100 pages. PDF page edges above 14,400 points are rejected. Photos and rendered PDF content fit within a 1,440-pixel edge before framing. Password-protected PDFs and animated images are unavailable. TXT and CSV accept up to 128 KiB of UTF-8 or BOM-marked UTF-16. Pages hold up to 48 wrapped lines. CSV accepts 500 rows, eight columns and 120 characters per cell. Formulas render as text. Font coverage depends on the installed fonts. Rendering failures are audited separately from integrity failures.
+
 Each successful login verifies the Argon2id password and issues an HS256 access token with a fresh UUID4 `jti`. Every authenticated route requires a valid signature, issuer, audience, issue time, expiration, user identity and token ID. The shared dependency checks the ID in Neon before granting access. A token issued before this change requires a new login. An unavailable revocation database causes the API to fail closed.
 
 Logout revokes the presented token and adds one success audit event in the same transaction. A unique token ID and PostgreSQL conflict handling allow only one concurrent logout to succeed. Other logins for that user remain valid. A request that passed authorization before logout committed may finish. Clients should discard their local token after receiving 204. Operators can [prune expired revocations](DATABASE_SCHEMA.md).

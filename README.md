@@ -38,6 +38,15 @@ The deployment script writes the contract address into `backend\.env`. It can re
 
 **3. Migrate Neon and start the API.** If you edited the environment while Uvicorn was running, restart it to load the new values.
 
+Install the preview dependencies in the project environment. When upgrading an existing revision 0003 database, stop its old API first. The migration verifier compares every existing application row inside the upgrade transaction. For a fresh database, or one already at 0004, use the regular Alembic startup below.
+
+```powershell
+Set-Location E:\BE_final_year_Project
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements.lock
+# Only for an existing database at 0003_revoked_tokens
+.\.venv\Scripts\python.exe backend\scripts\migrate_permissions.py
+```
+
 ```powershell
 Set-Location E:\BE_final_year_Project\backend
 ..\.venv\Scripts\python.exe -m alembic upgrade head
@@ -71,6 +80,8 @@ Integrity details show a historical local Hardhat receipt. Verify integrity runs
 
 ### Frontend checks and manual walkthrough
 
+Choose **Preview** beside a completed file to open a PDF, still JPG/JPEG, PNG, WebP, TXT or CSV. In **Share / manage access**, find the recipient by username and select **View Only** or **View & Download**. The new sharing form defaults to View Only. Restricted pages carry the viewer's username and the UTC time in the image itself. The recipient can still capture the screen or save a rendered page. [Postman walkthrough](docs/API_DOCUMENTATION.md#test-protected-previews-in-postman)
+
 ```powershell
 Set-Location E:\BE_final_year_Project
 npm.cmd --prefix frontend run lint
@@ -81,14 +92,15 @@ node --test frontend/tests/ui-states.mjs
 .\.venv\Scripts\python.exe -m pytest backend/tests -q --tb=no -p no:logging
 # With all four services running, Edge installed and the default 5 MiB chunk size
 npm.cmd --prefix frontend run test:browser
+npm.cmd --prefix frontend run test:previews
 ```
 
-The opt-in browser workflow creates two disposable accounts and a file slightly larger than 5 MiB. It checks the owner and recipient downloads against the input SHA-256 and deletes the fixture through the owner API. Normal deletion retains audit events, tombstones and chain history.
+`test:browser` creates two disposable accounts and a file slightly larger than 5 MiB for the multi-chunk round trip. `test:previews` uses two Edge sessions and a two-page PDF to exercise permissions, watermarking and original download hashes. It also checks PNG, TXT and CSV through the live API. Each workflow removes its managed test files. Normal deletion retains audit events, tombstones and chain history.
 
 1. Open a private window at `/my-files`. Register an owner, sign in, and check the empty dashboard. Register a recipient in a separate browser session.
 2. Upload a disposable file larger than the configured chunk size and below the displayed limit. Wait for completion, open My Files, and select its name. Inspect the provider receipts, chain ID, block, transaction and commitment. Run **Verify integrity**.
 3. Download the file. In PowerShell, run `Get-FileHash -Algorithm SHA256 -LiteralPath <path>` on the original and on each downloaded copy. Compare the hashes.
-4. In **Share / manage access**, enter the recipient's exact username, find the recipient, and confirm. Open **Shared With Me** in the other session, refresh, and download. Revoke the grant as owner, then retry the recipient's download and refresh the list.
+4. In **Share / manage access**, find the exact username and confirm **View Only**. Open **Shared With Me** in the other session and preview a supported file. Change the grant to **View & Download**, refresh and download. Downgrade and then revoke the grant. Repeat preview and download requests after each change.
 5. As owner, open **Delete file**, review the preview and confirm. For pending cleanup inspect the recorded replica errors and retry the preview. Check the Activity page and sign out. Reopen a protected URL and confirm it returns to sign-in.
 
 ## Recreate on a fresh Windows PC
