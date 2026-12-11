@@ -83,6 +83,19 @@ def me(user: Actor):
     return user
 
 
+@router.get("/users/lookup", response_model=UserView)
+def lookup_user(username: Annotated[str, Query(pattern=r"^[a-zA-Z0-9_.-]{3,64}$")], db: DB, user: Actor):
+    recipient = files.one(db, User, username=username.lower())
+    if not recipient:
+        raise HTTPException(404, "Username unavailable")
+    return recipient
+
+
+@router.get("/upload-config")
+def upload_config(user: Actor):
+    return {"max_upload_bytes": sizes()[0]}
+
+
 @router.post("/files/upload", response_model=FileView, status_code=201)
 def upload(file: UploadFile, db: DB, user: Actor,
            idempotency_key: Annotated[UUID | None, Header()] = None):

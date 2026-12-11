@@ -71,6 +71,28 @@ def test_safe_filename():
     assert files.safe_name("/tmp/file\r\n") == "file__"
 
 
+def test_workspace_lookup_and_upload_limit(monkeypatch):
+    user = SimpleNamespace(id=uuid4(), username="recipient", password_hash="private")
+    db = MagicMock()
+    db.scalar.return_value = user
+    monkeypatch.setenv("MAX_UPLOAD_SIZE_MB", "7")
+    app.dependency_overrides[session] = lambda: db
+    try:
+        with TestClient(app) as client:
+            lookup = "/api/v1/users/lookup"
+            assert client.get(lookup, params={"username": "recipient"}).status_code == 401
+            assert client.get("/api/v1/upload-config").status_code == 401
+            app.dependency_overrides[auth.current_user] = lambda: user
+            assert client.get("/api/v1/upload-config").json() == {"max_upload_bytes": 7 * 1048576}
+            assert client.get(lookup, params={"username": "Recipient"}).json() == {
+                "id": str(user.id), "username": "recipient"}
+            assert client.get(lookup, params={"username": "rec*"}).status_code == 422
+            db.scalar.return_value = None
+            assert client.get(lookup, params={"username": "rec"}).status_code == 404
+    finally:
+        app.dependency_overrides.clear()
+
+
 def test_same_second_tokens_and_required_claims(monkeypatch):
     monkeypatch.setenv("JWT_SECRET_KEY", os.urandom(32).hex())
     fixed = datetime.now(UTC)

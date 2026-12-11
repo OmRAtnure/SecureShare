@@ -47,3 +47,13 @@ Set a local variable `base` to `http://127.0.0.1:8000`. Set local variables `use
 4. Authorize as the owner and revoke. A later download as the second user returns 404.
 
 Unauthorized file lookups return 404. Invalid credentials return 401. Oversize uploads return 413. Incomplete files and detected integrity mismatches return 409. Provider failures return 503. Upload failure responses include the attempt ID once allocated. The API never returns protected key blobs.
+## Frontend discovery endpoints
+
+Both endpoints require the existing bearer token and use the same revocation check as the file API.
+
+| Method and path | Successful response | Validation |
+|---|---|---|
+| `GET /api/v1/users/lookup?username={username}` | `{"id":"<uuid>","username":"<canonical username>"}` | Exact case-insensitive username, 3–64 ASCII letters, digits, underscores, periods or hyphens. Invalid syntax returns 422 and an absent account returns 404. |
+| `GET /api/v1/upload-config` | `{"max_upload_bytes":104857600}` with the configured byte limit | Read from the server's active settings. |
+
+Lookup supports authenticated individual account discovery. There is no prefix search or directory listing. An authenticated caller can test individual guesses. The current single-machine service has no per-client rate limiter. Existing upload, permission and token schemas remain compatible.

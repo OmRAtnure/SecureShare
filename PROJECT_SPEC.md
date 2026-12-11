@@ -45,7 +45,7 @@ Use only the following selected architecture:
 | Programming language | Python 3.12 |
 | Backend | FastAPI |
 | Backend server | Uvicorn |
-| Frontend (future phase) | React + Vite |
+| Frontend | React + Vite, integrated with the existing FastAPI routes |
 | Database | Neon PostgreSQL |
 | ORM | SQLAlchemy |
 | Database migrations | Alembic |
@@ -69,7 +69,7 @@ Use only the following selected architecture:
 - Do not use OCI, AWS S3, Google Cloud Storage, Backblaze, Supabase Storage, Tigris, or any other object-storage provider.
 - Do not use SQLite as a production or fallback database.
 - Do not install or configure local Kubo nodes as part of the active architecture.
-- Do not build the frontend during this implementation sprint.
+- Integrate the existing SecureShare frontend. Keep cryptographic operations and access control on the trusted backend.
 - Do not introduce Redis, Kafka, Kubernetes, microservices, or unnecessary infrastructure.
 - Use a local Hardhat development blockchain. Do not deploy to a paid public blockchain.
 - Do not silently replace ML-KEM or ML-DSA with RSA, ECDH, Ed25519, or other classical cryptography.
@@ -173,7 +173,7 @@ BE_final_year_Project/
 
 Adjust the structure if technically necessary, but maintain clear separation of responsibilities.
 
-Keep the frontend directory reserved for future React + Vite development. Do not waste implementation time building UI screens.
+Maintain the React and Vite workspace in frontend/. Implement the current two-provider design in docs/REPLICATION.md. Edge computing, client-side encryption and separate view/download grants are outside this phase.
 
 ---
 
@@ -733,7 +733,7 @@ Start by inspecting the fresh PC and setting up the project from zero.
 
 Do not assume the previous PC's setup or files exist.
 
-Do not build the frontend in this sprint.
+Use the current frontend integration and test instructions in README.md for this phase.
 
 Do not change the approved technology architecture.
 
