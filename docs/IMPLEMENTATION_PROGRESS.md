@@ -1,5 +1,35 @@
 # SecureShare implementation handoff
 
+## React workspace integration, 11 December 2026
+
+The imported frontend contained a React Router shell, sidebar and navbar, dashboard cards, file filters, sharing and deletion dialogs, and a drag-and-drop picker. The records and action feedback were local samples. Activity and incoming shares were placeholders, and the storage prototype described three fictional nodes. Tailwind and its Vite plugin were already declared. There was no nested frontend repository. Git ignores dependency trees, build outputs and actual environment files.
+
+The workspace now reads live metadata and audit records, authenticates with FastAPI, and performs the upload, download, permission, deletion and verification workflows. File details show the local receipt and owner-only recorded replica information. Shared With Me reuses the file table with recipient actions. The frontend holds its bearer token in memory. See the [startup instructions and manual walkthrough](../README.md). Frontend and backend checkpoints are `41f0106` and `ed8e6d2`.
+
+| Verification | Measured result |
+|---|---|
+| Dependencies and production build | Final `npm install` succeeded with the updated lockfile. Vite 8.4.1 built 2,295 modules in 1.68 seconds. ESLint exited 0. |
+| Frontend unit tests | 4 passed. Covered complete pagination, failed later pages, safe download names and extension filters. |
+| Edge with controlled API responses | 4 passed. Covered mobile loading and retry, in-memory session loss on reload, server-revoked sessions, logout network failure, upload size validation, partial upload inspection and HTTP 202 cleanup followed by retry. |
+| Real browser and hosted services | Two Edge sessions registered and signed in through Vite and Uvicorn. A 5,243,904-byte file produced 2 chunks and 4 confirmed pins. The UI displayed the Hardhat receipt, ran verification, and downloaded the file for its owner and then its grantee. Both downloaded files matched the original SHA-256, `b169a4fb50a0b65331208aa9fbfd3c72270fb44a976c9fff756dbe34ca6c7cdd`. |
+| Access, cleanup and audit | API requests with the recipient token were denied before sharing and on owner-only replica inspection. The browser confirmed username sharing, showed the revoked permission, rejected a subsequent recipient download, showed the empty shared list, previewed and completed owner deletion, and displayed the DELETE audit event. Both UI logouts succeeded and API replay returned 401. |
+| Python 3.12 regressions | Default suite passed 39 tests with 5 opt-in skips and 2 dependency warnings in 8.77 seconds. The live Neon concurrent-logout regression separately passed in 38.97 seconds. The earlier full live backend run is recorded below. |
+
+The first browser attempt selected a file before the upload-limit request finished and did not submit it. The test now waits for the displayed size limit. The successful run deleted its disposable file through the normal owner workflow. Disposable registrations and normal database audit, tombstone and local chain history remain. No development reset was performed.
+
+**Remaining live checks and limitations.** Provider outages and pending cleanup were simulated in this phase. The browser run exercised healthy real providers. The earlier backend milestone covers retrieval failover and direct provider unpin checks. This run verified the backend deletion result through the UI. Users must sign in again after reload. Offset pagination loads all visible metadata for totals and filters, and downloads buffer plaintext in browser memory. Exact username lookup reveals whether a guessed name exists to an authenticated user. Keep the current Hardhat process running to retain this chain's history.
+
+### Changed files
+
+| Area | Paths |
+|---|---|
+| Phase and documentation | `AGENTS.md`, `PROJECT_SPEC.md`, `README.md`, `docs/API_DOCUMENTATION.md`, `docs/SECURITY.md`, `docs/IMPLEMENTATION_PROGRESS.md`, `frontend/README.md` |
+| Backend | `backend/app/api/v1/routes.py` and `backend/tests/test_api.py`. Added authenticated exact username lookup and the configured upload byte limit. No schema migration. |
+| Frontend setup | Under `frontend/`: `.gitignore`, `index.html`, `public/favicon.svg`, `package.json`, `package-lock.json`, `eslint.config.js`, `vite.config.js` |
+| React shell | Under `frontend/src/`: `main.jsx`, `App.jsx`, `index.css`, `layouts/DashboardLayout.jsx`, `components/Navbar.jsx`, `components/Sidebar.jsx`, `components/StatCard.jsx` |
+| File and activity UI | Under `frontend/src/`: `components/FileTable.jsx`, `components/FileDialog.jsx`, `components/ResourceState.jsx`, `pages/AuthPage.jsx`, `pages/Dashboard.jsx`, `pages/MyFiles.jsx`, `pages/UploadFile.jsx`, `pages/FileDetails.jsx`, `pages/StorageNodes.jsx`, `pages/IntegrityLogs.jsx` |
+| Integration and tests | Under `frontend/src/services/`: `api.js`, `session.js`, `format.js`, `useResource.js`. Under `frontend/tests/`: `workspace.test.mjs`, `ui-states.mjs`, `live-browser.mjs` |
+
 ## Per-token logout
 
 The development database is on revision `0003_revoked_tokens`. Migration preserved all previous table counts and Alembic reported no schema drift. The reset utility derives its scope from ORM metadata; its read-only preview included all eleven application tables.

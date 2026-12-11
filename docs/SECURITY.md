@@ -11,3 +11,8 @@ Logout revokes the presented token and adds one success audit event in the same 
 - Run Hardhat and Uvicorn on loopback. Hardhat exposes powerful development RPCs to processes on that machine. Its operator can reset or modify the chain. The bootstrap signer and generated registrar are for local development only.
 - JWTs expire after 30 minutes by default. Passwords use Argon2id. The API uses same-origin defaults, enforces request and plaintext size limits and streams only fully authenticated files. There is no account recovery, per-client rate limiter, malware scanner, tamper-evident audit log or production TLS termination in this sprint.
 - An administrator with control of the backend or custody key is trusted. Two confirmed provider pins improve read availability. The backend, custody key, database and local chain remain dependencies.
+## Browser session
+
+The React workspace keeps its bearer token in process memory for the lifetime of the current tab. Refreshing the page drops the local session. Closing or refreshing a tab does not revoke the server token. Explicit logout calls the revocation endpoint, clears the local token, cancels outstanding client requests and unmounts private views. A lost response leaves the backend revocation outcome uncertain. A 401 or the token expiry timer returns the UI to sign-in. Navigation checks the session against FastAPI before mounting the protected page.
+
+Scripts executing on the app's origin can use an active session. React escapes displayed filenames, identifiers and audit values. The development server and API bind to loopback and share an origin through Vite's API proxy. Only public configuration may use the VITE prefix. Downloaded plaintext remains under the recipient's control.

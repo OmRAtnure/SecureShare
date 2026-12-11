@@ -1,11 +1,11 @@
-# CODEX MASTER IMPLEMENTATION PROMPT — FRESH PC SETUP
-## BE Final Year Project | Five-Hour Implementation Sprint
+# SecureShare project specification
+## Current frontend integration phase
 
-You are working on my BE final-year project. This is a **completely fresh PC and fresh implementation**. Do not assume that any previous project folder, source code, dependencies, configurations, Git repository, blockchain setup, IPFS node, database, or environment exists.
+Build on the existing SecureShare backend and React workspace. Use the README for current startup instructions and docs/IMPLEMENTATION_PROGRESS.md for measured outcomes. The fresh-PC setup sections below document how to recreate the original backend.
 
-Your task is to set up the development environment, create the project from scratch, and implement the backend up to Pinata IPFS storage, Neon PostgreSQL metadata management, cryptographic processing, and local blockchain integration.
+The current implementation uses Neon PostgreSQL, trusted-backend cryptography, Pinata and Filebase replicas, and a loopback Hardhat registry. Apply docs/REPLICATION.md where the original storage design describes one provider.
 
-**Work efficiently within approximately five hours of available Codex work/credits. Prioritize functional implementation over lengthy explanations.**
+Prioritize working authentication, file operations, and measured integration tests.
 
 ---
 

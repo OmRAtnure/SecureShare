@@ -47,6 +47,50 @@ if ($LASTEXITCODE -ne 0) { throw 'Check the Neon configuration before proceeding
 
 Open [Swagger](http://127.0.0.1:8000/docs). Register a user, choose **Authorize**, enter the username and password, then try an upload. With credentials pending, the Uvicorn command still serves `/health` and `/docs`. `/ready` reports which dependencies are available. It checks Pinata configuration locally. A real upload/download verifies the hosted transport.
 
+**4. Start the React workspace in another PowerShell window.**
+
+```powershell
+Set-Location E:\BE_final_year_Project\frontend
+npm.cmd ci
+npm.cmd run dev
+```
+
+Open [SecureShare](http://127.0.0.1:5173). The Vite server forwards `/api` to FastAPI at `127.0.0.1:8000`. Use the four steps above in order for a new chain. Keep the chain running between demos.
+
+## Frontend integration
+
+React Router protects the workspace. The session provider signs in using form-encoded credentials, calls `auth/me` to obtain the account ID, and supplies it to the dashboard and file views. The Axios client in `frontend/src/services/api.js` attaches the bearer token, aborts outstanding requests when the session changes, and handles JSON and binary errors. The token lives only in JavaScript memory. Reloading or closing the tab requires another login. Same-origin script injection could still act as the user while the tab is open. Sign out calls the backend first. If the call fails, the UI clears private state and reports that revocation was unconfirmed.
+
+The workspace uses a relative API URL by default. For an installation serving the API at another path, set the **public** `VITE_API_BASE_URL` (including `/api/v1`) before building. Serve production assets and proxy the API on the same origin. All service credentials belong in the ignored backend environment. The authenticated upload configuration supplies the byte limit from `MAX_UPLOAD_SIZE_MB`.
+
+The dashboard reads every page of visible file metadata. Ownership comes from `owner_id`. Deleted records remain available to owners as tombstones and are excluded from dashboard totals. My Files and Shared With Me filter by filename and extension. Opening a file shows the permitted actions and the last recorded verification. Owner-only controls open the deletion preview, show per-chunk Pinata and Filebase records, or manage username-based sharing. The API enforces access on every operation.
+
+Uploads send multipart field `file` with one idempotency key per selection. Browser progress covers transfer to FastAPI. The backend encrypts, replicates, signs and commits the file. Only `COMPLETED` confirms success. Following an interrupted response, retry the same selection or inspect My Files. Use the file's cleanup preview for partial uploads. Downloads are authenticated binary responses, verified and decrypted by the backend. The browser buffers the returned Blob in memory.
+
+Integrity details show a historical local Hardhat receipt. Verify integrity runs a fresh verification. Replica timestamps record prior checks. New completed uploads require two providers. Fully replicated files can be read when one provider fails. The Activity page reads the user's PostgreSQL audit trail.
+
+### Frontend checks and manual walkthrough
+
+```powershell
+Set-Location E:\BE_final_year_Project
+npm.cmd --prefix frontend run lint
+npm.cmd --prefix frontend run build
+npm.cmd --prefix frontend test
+# With the frontend dev server running and Edge installed (simulated API responses)
+node --test frontend/tests/ui-states.mjs
+.\.venv\Scripts\python.exe -m pytest backend/tests -q --tb=no -p no:logging
+# With all four services running, Edge installed and the default 5 MiB chunk size
+npm.cmd --prefix frontend run test:browser
+```
+
+The opt-in browser workflow creates two disposable accounts and a file slightly larger than 5 MiB. It checks the owner and recipient downloads against the input SHA-256 and deletes the fixture through the owner API. Normal deletion retains audit events, tombstones and chain history.
+
+1. Open a private window at `/my-files`. Register an owner, sign in, and check the empty dashboard. Register a recipient in a separate browser session.
+2. Upload a disposable file larger than the configured chunk size and below the displayed limit. Wait for completion, open My Files, and select its name. Inspect the provider receipts, chain ID, block, transaction and commitment. Run **Verify integrity**.
+3. Download the file. In PowerShell, run `Get-FileHash -Algorithm SHA256 -LiteralPath <path>` on the original and on each downloaded copy. Compare the hashes.
+4. In **Share / manage access**, enter the recipient's exact username, find the recipient, and confirm. Open **Shared With Me** in the other session, refresh, and download. Revoke the grant as owner, then retry the recipient's download and refresh the list.
+5. As owner, open **Delete file**, review the preview and confirm. For pending cleanup inspect the recorded replica errors and retry the preview. Check the Activity page and sign out. Reopen a protected URL and confirm it returns to sign-in.
+
 ## Recreate on a fresh Windows PC
 
 Check existing installations first.
@@ -90,7 +134,7 @@ npm.cmd run compile
 | `backend/migrations/` | Versioned PostgreSQL DDL and Alembic template |
 | `backend/tests/` | Crypto, authorization, mocked workflows and opt-in live integration tests |
 | `blockchain/` | Solidity contract, Hardhat configuration, deployment and tests |
-| `frontend/` | Reserved for the later React and Vite phase |
+| `frontend/` | React and Vite workspace, Axios integration, frontend regressions and opt-in Edge workflow |
 | `docs/` | [Architecture](docs/ARCHITECTURE.md), [schema](docs/DATABASE_SCHEMA.md), [cryptography](docs/CRYPTOGRAPHY_DESIGN.md), [blockchain](docs/BLOCKCHAIN_DESIGN.md), [API](docs/API_DOCUMENTATION.md), [security](docs/SECURITY.md), [testing](docs/TESTING.md) and [handoff](docs/IMPLEMENTATION_PROGRESS.md) |
 
 The local `main` branch tracks the project's GitHub remote, `origin/main`.
