@@ -65,6 +65,8 @@ def test_live_logout_and_concurrent_replay():
             ("POST", path + "/share", {"json": {"recipient_id": str(uid)}}),
             ("DELETE", path + "/share/" + str(uid), {}), ("GET", path + "/permissions", {}),
             ("GET", path + "/download", {}), ("POST", path + "/verify", {}),
+            ("GET", path + "/preview", {}), ("GET", path + "/preview/1", {}),
+            ("PATCH", path + "/share/" + str(uid), {"json": {"permission_level": "VIEW_ONLY"}}),
             ("GET", path + "/integrity", {}), ("GET", path + "/replicas", {}),
             ("GET", path + "/deletion-preview", {}), ("DELETE", path, {"params": {"confirm": fid}}),
         ]:

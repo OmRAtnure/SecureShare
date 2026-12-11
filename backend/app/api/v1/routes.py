@@ -6,10 +6,10 @@ from urllib.parse import quote
 from uuid import UUID, uuid4
 
 from argon2.exceptions import VerificationError
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Response, UploadFile
 from fastapi.responses import StreamingResponse
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy import exists, or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -18,8 +18,8 @@ from starlette.background import BackgroundTask
 from app.core.config import sizes
 from app.database.session import session
 from app.models.tables import Audit, ChainRecord, Envelope, File, Manifest, Permission, RevokedToken, User
-from app.schemas.api import AuditView, FileView, PermissionView, Registration, Share, Token, UserView
-from app.services import files
+from app.schemas.api import AuditView, ChangeLevel, FileView, PermissionView, Registration, Share, Token, UserView
+from app.services import files, preview
 from app.services.security import auth, keys
 
 router = APIRouter(prefix="/api/v1")
@@ -106,10 +106,12 @@ def upload(file: UploadFile, db: DB, user: Actor,
 
 @router.get("/files", response_model=list[FileView])
 def list_files(db: DB, user: Actor, limit: PageSize = 50, offset: Offset = 0):
-    allowed = exists().where(Permission.file_id == File.id, Permission.recipient_id == user.id,
-                             Permission.active.is_(True), File.status == "COMPLETED")
-    return db.scalars(select(File).where(or_(File.owner_id == user.id, allowed))
-                      .order_by(File.created_at.desc(), File.id).offset(offset).limit(limit)).all()
+    rows = db.execute(select(File, Permission.permission_level).outerjoin(Permission, and_(
+        Permission.file_id == File.id, Permission.recipient_id == user.id, Permission.active.is_(True),
+        File.status == "COMPLETED")).where(or_(File.owner_id == user.id, Permission.id.is_not(None)))
+        .order_by(File.created_at.desc(), File.id).offset(offset).limit(limit))
+    return [FileView.model_validate(file).model_copy(update={"effective_permission": level or "OWNER"})
+            for file, level in rows]
 
 
 @router.get("/files/{file_id}", response_model=FileView)
@@ -131,6 +133,17 @@ def download(file_id: UUID, db: DB, user: Actor):
     return StreamingResponse(blocks(), media_type="application/octet-stream", background=BackgroundTask(plain.close),
                              headers={"Content-Disposition": "attachment; filename*=UTF-8''" + quote(file.name, safe=""),
                                       "Cache-Control": "no-store", "Content-Length": str(file.size)})
+
+
+@router.get("/files/{file_id}/preview")
+def preview_metadata(file_id: UUID, db: DB, user: Actor):
+    return preview.deliver(db, file_id, user)
+
+
+@router.get("/files/{file_id}/preview/{page}", response_class=Response,
+            responses={200: {"content": {"image/png": {}}}})
+def preview_page(file_id: UUID, page: Annotated[int, Path(ge=1)], db: DB, user: Actor):
+    return preview.deliver(db, file_id, user, page)
 
 
 @router.post("/files/{file_id}/verify")
@@ -185,7 +198,9 @@ def share(file_id: UUID, body: Share, db: DB, user: Actor):
         raise HTTPException(422, "Choose a registered recipient other than the owner")
     grant = files.one(db, Permission, file_id=file.id, recipient_id=recipient.id)
     if grant and grant.active:
-        return grant
+        if grant.permission_level != body.permission_level:
+            raise HTTPException(409, "Use change permission for an active grant")
+        return permission_view(grant, recipient.username)
     env = files.one(db, Envelope, file_id=file.id, recipient_id=user.id)
     dek = keys.recover(file, user.keys, env)
     db.add(keys.make_envelope(file, recipient.keys, dek))
@@ -193,15 +208,37 @@ def share(file_id: UUID, body: Share, db: DB, user: Actor):
         grant = Permission(file_id=file.id, recipient_id=recipient.id)
         db.add(grant)
     grant.active = True
+    grant.permission_level = body.permission_level
     files.audit(db, user, file, "SHARE", "SUCCESS")
     db.commit()
-    return grant
+    return permission_view(grant, recipient.username)
+
+
+def permission_view(grant, username):
+    return PermissionView(recipient_id=grant.recipient_id, recipient_username=username,
+                          permission_level=grant.permission_level, active=grant.active)
+
+
+@router.patch("/files/{file_id}/share/{recipient_id}", response_model=PermissionView)
+def change_permission(file_id: UUID, recipient_id: UUID, body: ChangeLevel, db: DB, user: Actor):
+    file = files.access(db, file_id, user, owner=True, lock=True, action="CHANGE_PERMISSION")
+    grant = files.one(db, Permission, file_id=file.id, recipient_id=recipient_id, active=True)
+    if not grant:
+        raise HTTPException(404, "Active permission unavailable")
+    if grant.permission_level != body.permission_level:
+        grant.permission_level = body.permission_level
+        files.audit(db, user, file, "CHANGE_PERMISSION", body.permission_level)
+    result = permission_view(grant, db.get(User, recipient_id).username)
+    db.commit()
+    return result
 
 
 @router.get("/files/{file_id}/permissions", response_model=list[PermissionView])
 def permissions(file_id: UUID, db: DB, user: Actor):
     file = files.access(db, file_id, user, owner=True)
-    return db.scalars(select(Permission).where(Permission.file_id == file.id)).all()
+    rows = db.execute(select(Permission, User.username).join(User, User.id == Permission.recipient_id)
+                      .where(Permission.file_id == file.id).order_by(User.username))
+    return [permission_view(grant, name) for grant, name in rows]
 
 
 @router.delete("/files/{file_id}/share/{recipient_id}", status_code=204)

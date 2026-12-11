@@ -209,7 +209,85 @@ def test_mocked_partial_pin_failure(harness):
     assert len(pins.data) == 1 and len(db.one(File).chunks) == 2
     assert db.one(File).status == "CLEANUP_PENDING" and "COMPLETED" not in db.states
     assert db.one(ChainRecord) is None
+
+
+def test_preview_permission_lifecycle(harness):
+    client, db, pins, chain = harness
+    _, owner = account(client)
+    recipient, guest = account(client)
+    data = b"private report\n"
+    result = client.post("/api/v1/files/upload", files={"file": ("report.txt", data)}, headers=owner)
+    base = "/api/v1/files/" + result.json()["id"]
+    def get(path, who=guest):
+        return client.get(base + path, headers=who)
+    def share(level):
+        return client.post(base + "/share", json={"recipient_id": recipient, "permission_level": level}, headers=owner)
+    def change(level, who=owner):
+        return client.patch(base + "/share/" + recipient, json={"permission_level": level}, headers=who)
+
+    assert get("/preview", {}).status_code == 401
+    assert get("/preview").status_code == get("/preview/1").status_code == 404
+    assert get("/preview/1", owner).headers["content-type"] == "image/png"
+    assert get("/download", owner).content == data
+    assert share("invalid").status_code == 422
+    grant = share("VIEW_ONLY").json()
+    assert grant["recipient_username"] == client.get("/api/v1/auth/me", headers=guest).json()["username"]
+    assert grant["recipient_id"] == recipient and grant["active"]
+    assert get("").json()["effective_permission"] == "VIEW_ONLY"
+    assert get("/download").status_code == 403
+    assert get("/preview").json()["pages"] == 1
+    page = get("/preview/1")
+    assert page.content.startswith(b"\x89PNG") and page.headers["cache-control"] == "no-store"
+    assert get("/preview/2").status_code == 404 and get("/preview/0").status_code == 422
+    assert get("/replicas").status_code == 404 and get("/permissions").status_code == 404
+    assert get("/integrity").status_code == 200
+    assert client.post(base + "/verify", headers=guest).status_code == 200
+    assert change("VIEW_DOWNLOAD", guest).status_code == 404
+    assert share("VIEW_DOWNLOAD").status_code == 409
+    def crypto_snapshot():
+        return ([(e.id, e.capsule, e.wrapped) for e in db.rows if isinstance(e, Envelope)],
+                dict(pins.data), dict(chain.commitments), db.one(Manifest).signature)
+    before = crypto_snapshot()
+    assert change("other").status_code == 422
+    assert change("VIEW_DOWNLOAD").json()["permission_level"] == "VIEW_DOWNLOAD"
+    assert get("/download").content == data and get("/preview/1").status_code == 200
+    assert change("VIEW_ONLY").json()["permission_level"] == "VIEW_ONLY"
+    assert get("/download").status_code == 403 and crypto_snapshot() == before
+    assert client.delete(base + "/share/" + recipient, headers=owner).status_code == 204
+    assert len(crypto_snapshot()[0]) == 1
+    assert all(get(p).status_code == 404 for p in ("", "/preview", "/preview/1", "/download", "/integrity"))
+    assert change("VIEW_DOWNLOAD").status_code == 404
+    assert share("VIEW_ONLY").json()["active"] and get("/preview/1").status_code == 200
+    assert crypto_snapshot()[0][-1][0] != before[0][-1][0]
+    manifest = db.one(Manifest)
+    manifest.signature = b"invalid"
+    assert get("/preview/1").status_code == 409
+    manifest.signature = before[-1]
+    cid = db.one(Chunk).cid
+    for provider in ("pinata", "filebase"):
+        replication.provider(provider, None).data[cid] = b"wrong"
+    assert get("/preview/1").status_code == 409
+    assert any(r.action == "PREVIEW" and r.outcome == "RENDER_FAILED" for r in db.rows if isinstance(r, Audit))
     assert client.get("/api/v1/files/" + str(db.one(File).id) + "/download", headers=owner).status_code == 409
+
+
+@pytest.mark.parametrize(("name", "content", "status"), [
+    ("archive.zip", b"unrendered", 415), ("broken.pdf", b"document fixture", 422),
+    ("large.txt", b"x" * (128 * 1024 + 1), 413),
+])
+def test_unavailable_preview_preserves_original(harness, name, content, status):
+    client, db, _, _ = harness
+    _, owner = account(client)
+    response = client.post("/api/v1/files/upload", files={"file": (name, content)}, headers=owner)
+    assert response.status_code == 201
+    base = "/api/v1/files/" + response.json()["id"]
+    assert client.get(base + "/preview", headers=owner).status_code == status
+    assert client.get(base + "/preview/1", headers=owner).status_code == status
+    if status == 422:
+        assert db.one(File).verification == "VERIFIED"
+        assert any(row.action == "PREVIEW" and row.outcome == "RENDER_FAILED"
+                   for row in db.rows if isinstance(row, Audit))
+    assert client.get(base + "/download", headers=owner).content == content
 
 
 def test_mocked_unconfirmed_transaction(harness, monkeypatch):

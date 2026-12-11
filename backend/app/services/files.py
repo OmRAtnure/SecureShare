@@ -42,7 +42,10 @@ def state(db, file, status):
 
 
 def permission(db, file, user):
-    return file.owner_id == user.id or one(db, Permission, file_id=file.id, recipient_id=user.id, active=True) is not None
+    if file.owner_id == user.id:
+        return "OWNER"
+    grant = one(db, Permission, file_id=file.id, recipient_id=user.id, active=True)
+    return grant.permission_level if grant else None
 
 
 def access(db, file_id, user, *, owner=False, completed=True, lock=False, action="ACCESS"):
@@ -50,10 +53,16 @@ def access(db, file_id, user, *, owner=False, completed=True, lock=False, action
     if lock:
         stmt = stmt.with_for_update()
     file = db.scalar(stmt)
-    if file is None or (owner and file.owner_id != user.id) or not permission(db, file, user):
+    level = permission(db, file, user) if file is not None else None
+    if level is None or (owner and level != "OWNER"):
         audit(db, user, file, action, "DENIED")
         db.commit()
         raise HTTPException(404, "File unavailable")
+    if action == "DOWNLOAD" and level == "VIEW_ONLY":
+        audit(db, user, file, action, "DENIED_VIEW_ONLY")
+        db.commit()
+        raise HTTPException(403, "This grant permits previews only")
+    file.effective_permission = level
     if completed and file.status != "COMPLETED":
         raise HTTPException(409, "File is incomplete")
     return file
@@ -179,8 +188,10 @@ def verified_copy(db, file, user, action):
             c.decrypt_stream(encrypted, plain, dek, bytes.fromhex(doc["nonce"]),
                              c.context("file", file.id, file.version, file.owner_id))
         file.verification = "VERIFIED"
-        audit(db, user, file, action, "SUCCESS")
-        db.commit()
+        # Preview holds the file lock through rendering and audits its own delivery outcome.
+        if action != "PREVIEW":
+            audit(db, user, file, action, "SUCCESS")
+            db.commit()
         return plain
     except Exception as exc:
         plain.close()

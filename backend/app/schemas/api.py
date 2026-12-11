@@ -1,5 +1,6 @@
 from datetime import datetime
 from uuid import UUID
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 
@@ -19,8 +20,16 @@ class Registration(Input):
         return value
 
 
+Level = Literal["VIEW_ONLY", "VIEW_DOWNLOAD"]
+
+
+class ChangeLevel(Input):
+    permission_level: Level
+
+
 class Share(Input):
     recipient_id: UUID
+    permission_level: Level = "VIEW_DOWNLOAD"
 
 
 class View(BaseModel):
@@ -38,6 +47,7 @@ class Token(BaseModel):
 
 
 class FileView(View):
+    effective_permission: Literal["OWNER", "VIEW_ONLY", "VIEW_DOWNLOAD"] = "OWNER"
     id: UUID
     owner_id: UUID
     name: str
@@ -50,6 +60,8 @@ class FileView(View):
 
 class PermissionView(View):
     recipient_id: UUID
+    recipient_username: str
+    permission_level: Level
     active: bool
 
 

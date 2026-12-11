@@ -57,6 +57,8 @@ python-dotenv==1.2.4
 python-multipart==0.0.34
 pyunormalize==18.0.0
 pywin32==312
+Pillow==13.0.0
+pypdfium2==5.15.2
 regex==2026.12.6
 requests==2.34.2
 rlp==5.0.0

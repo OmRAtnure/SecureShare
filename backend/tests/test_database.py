@@ -25,6 +25,26 @@ def test_initial_migration_offline():
     assert "FOREIGN KEY(key_id, recipient_id)" in sql
     assert "UNIQUE (file_id, position)" in sql
     assert "JSONB" in sql and "BYTEA" in sql
+    assert "ck_permission_level" in sql and "DEFAULT 'VIEW_DOWNLOAD' NOT NULL" in sql
+
+
+@pytest.mark.live
+@pytest.mark.skipif(os.getenv("RUN_LIVE_DB") != "1", reason="requires Neon temporary tables")
+def test_existing_permission_migration():
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from importlib import import_module
+    migration = import_module("migrations.versions.0004_permission_levels")
+    with engine().begin() as conn:
+        conn.execute(text("CREATE TEMP TABLE access_permissions (id int PRIMARY KEY, active bool) ON COMMIT DROP"))
+        conn.execute(text("SET LOCAL search_path TO pg_temp"))
+        conn.execute(text("INSERT INTO access_permissions VALUES (1, true), (2, false)"))
+        with Operations.context(MigrationContext.configure(conn)):
+            migration.upgrade()
+        assert conn.execute(text("SELECT * FROM access_permissions ORDER BY id")).all() == [
+            (1, True, "VIEW_DOWNLOAD"), (2, False, "VIEW_DOWNLOAD")]
+        with pytest.raises(IntegrityError), conn.begin_nested():
+            conn.execute(text("UPDATE access_permissions SET permission_level = 'INVALID' WHERE id = 1"))
 
 
 @pytest.mark.live

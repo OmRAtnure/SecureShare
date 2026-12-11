@@ -104,10 +104,13 @@ class Envelope(Row, Base):
 
 class Permission(Row, Base):
     __tablename__ = "access_permissions"
-    __table_args__ = (UniqueConstraint("file_id", "recipient_id"),)
+    __table_args__ = (UniqueConstraint("file_id", "recipient_id"),
+                      CheckConstraint("permission_level IN ('VIEW_ONLY', 'VIEW_DOWNLOAD')",
+                                      name="ck_permission_level"))
     file_id: Mapped[UUID] = mapped_column(ForeignKey("files.id"))
     recipient_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
     active: Mapped[bool]
+    permission_level: Mapped[str] = mapped_column(server_default="VIEW_DOWNLOAD")
 
 
 class Audit(Row, Base):
