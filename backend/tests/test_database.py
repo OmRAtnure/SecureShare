@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import BACKEND
 from app.database.session import engine
-from app.models.tables import Base, File, User
+from app.models.tables import Base, File, Permission, User
 from app.services.security import keys
 
 
@@ -70,3 +70,31 @@ def test_live_neon_schema_constraints_and_relationships():
             db.flush()
         db.rollback()
         assert db.get(User, uid) is None
+
+
+@pytest.mark.live
+@pytest.mark.skipif(os.getenv("RUN_LIVE_DB") != "1", reason="requires a development Neon database")
+def test_file_list_owner_names_and_access():
+    from app.api.v1.routes import list_files
+
+    # Exercise the production join with only transaction-local fixtures.
+    with Session(engine()) as db:
+        owner, viewer = [User(username=uuid4().hex, password_hash="unused") for _ in range(2)]
+        db.add_all([owner, viewer])
+        db.flush()
+        own = File(owner_id=viewer.id, name="own.txt", status="COMPLETED")
+        shared = File(owner_id=owner.id, name="shared.txt", status="COMPLETED")
+        hidden = File(owner_id=owner.id, name="revoked.txt", status="COMPLETED")
+        db.add_all([own, shared, hidden])
+        db.flush()
+        grant = Permission(file_id=shared.id, recipient_id=viewer.id, active=True, permission_level="VIEW_ONLY")
+        db.add_all([grant, Permission(file_id=hidden.id, recipient_id=viewer.id, active=False)])
+        rows = list_files(db, viewer)
+        assert {r.id: (r.owner_username, r.effective_permission) for r in rows} == {
+            own.id: (viewer.username, "OWNER"), shared.id: (owner.username, "VIEW_ONLY")}
+        assert list_files(db, viewer, limit=1, offset=1) == rows[1:]
+        grant.permission_level = "VIEW_DOWNLOAD"
+        assert next(r for r in list_files(db, viewer) if r.id == shared.id).effective_permission == "VIEW_DOWNLOAD"
+        grant.active = False
+        assert [r.id for r in list_files(db, viewer)] == [own.id]
+        db.rollback()

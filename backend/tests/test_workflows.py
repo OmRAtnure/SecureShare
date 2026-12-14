@@ -217,6 +217,9 @@ def test_preview_permission_lifecycle(harness):
     recipient, guest = account(client)
     data = b"private report\n"
     result = client.post("/api/v1/files/upload", files={"file": ("report.txt", data)}, headers=owner)
+    owner_name = client.get("/api/v1/auth/me", headers=owner).json()["username"]
+    assert result.json()["owner_username"] == owner_name
+    assert result.json()["effective_permission"] == "OWNER"
     base = "/api/v1/files/" + result.json()["id"]
     def get(path, who=guest):
         return client.get(base + path, headers=who)
@@ -233,7 +236,11 @@ def test_preview_permission_lifecycle(harness):
     grant = share("VIEW_ONLY").json()
     assert grant["recipient_username"] == client.get("/api/v1/auth/me", headers=guest).json()["username"]
     assert grant["recipient_id"] == recipient and grant["active"]
-    assert get("").json()["effective_permission"] == "VIEW_ONLY"
+    detail = get("").json()
+    assert detail["effective_permission"] == "VIEW_ONLY"
+    assert detail["owner_username"] == get("", owner).json()["owner_username"] == owner_name
+    assert set(detail) == {"id", "owner_id", "owner_username", "name", "version", "size", "status",
+                           "verification", "created_at", "effective_permission"}
     assert get("/download").status_code == 403
     assert get("/preview").json()["pages"] == 1
     page = get("/preview/1")

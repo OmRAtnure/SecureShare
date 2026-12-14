@@ -47,15 +47,23 @@ class Token(BaseModel):
 
 
 class FileView(View):
-    effective_permission: Literal["OWNER", "VIEW_ONLY", "VIEW_DOWNLOAD"] = "OWNER"
+    effective_permission: Literal["OWNER", "VIEW_ONLY", "VIEW_DOWNLOAD"]
     id: UUID
     owner_id: UUID
+    owner_username: str
     name: str
     version: int
     size: int
     status: str
     verification: str
     created_at: datetime
+
+    @classmethod
+    def from_file(cls, file, owner_username, permission):
+        return cls(id=file.id, owner_id=file.owner_id, owner_username=owner_username,
+                   name=file.name, version=file.version, size=file.size, status=file.status,
+                   verification=file.verification, created_at=file.created_at,
+                   effective_permission=permission)
 
 
 class PermissionView(View):

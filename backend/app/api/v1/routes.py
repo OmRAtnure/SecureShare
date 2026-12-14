@@ -101,22 +101,28 @@ def upload(file: UploadFile, db: DB, user: Actor,
            idempotency_key: Annotated[UUID | None, Header()] = None):
     if file.size is not None and file.size > sizes()[0]:
         raise HTTPException(413, "File too large")
-    return files.upload(db, user, file.filename, file.file, idempotency_key)
+    uploaded = files.upload(db, user, file.filename, file.file, idempotency_key)
+    return FileView.from_file(uploaded, user.username, "OWNER")
 
 
 @router.get("/files", response_model=list[FileView])
 def list_files(db: DB, user: Actor, limit: PageSize = 50, offset: Offset = 0):
-    rows = db.execute(select(File, Permission.permission_level).outerjoin(Permission, and_(
-        Permission.file_id == File.id, Permission.recipient_id == user.id, Permission.active.is_(True),
-        File.status == "COMPLETED")).where(or_(File.owner_id == user.id, Permission.id.is_not(None)))
-        .order_by(File.created_at.desc(), File.id).offset(offset).limit(limit))
-    return [FileView.model_validate(file).model_copy(update={"effective_permission": level or "OWNER"})
-            for file, level in rows]
+    rows = db.execute(
+        select(File, User.username, Permission.permission_level)
+        .join(User, User.id == File.owner_id)
+        .outerjoin(Permission, and_(Permission.file_id == File.id, Permission.recipient_id == user.id,
+                                    Permission.active.is_(True), File.status == "COMPLETED"))
+        .where(or_(File.owner_id == user.id, Permission.id.is_not(None)))
+        .order_by(File.created_at.desc(), File.id).offset(offset).limit(limit)
+    )
+    return [FileView.from_file(file, username, level or "OWNER") for file, username, level in rows]
 
 
 @router.get("/files/{file_id}", response_model=FileView)
 def detail(file_id: UUID, db: DB, user: Actor):
-    return files.access(db, file_id, user, completed=False)
+    file = files.access(db, file_id, user, completed=False)
+    owner = user if file.owner_id == user.id else db.get(User, file.owner_id)
+    return FileView.from_file(file, owner.username, file.effective_permission)
 
 
 @router.get("/files/{file_id}/download")
