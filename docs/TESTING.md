@@ -1,5 +1,78 @@
 # Tests and measured results
 
+## Live Sepolia integration, 14 December 2026
+
+This run used the deployed [IntegrityRegistry](https://sepolia.etherscan.io/address/0x1f2902B0582AA68901623842166c09F10C588C97), a loopback FastAPI process, Vite and two isolated headless Microsoft Edge 159.0.4402.55 sessions. The server selected `SECURESHARE_NETWORK=sepolia`. It made no calls to Hardhat. There was no contract deployment or database migration. Timings below are individual observations in seconds from this workstation.
+
+### Service checks
+
+- Alchemy reported 11155111. The configured contract had 2,529 bytes of runtime code. The on-chain registrar matched the expected signer and there was no pending signer nonce at the start.
+- Required settings validated without disclosing values. The Neon target, custody key, JWT secret and signer differed from the local profile. The isolated Neon database started with zero files at `0004_permission_levels`. The application limits were 25 MiB per upload and 5 MiB per chunk.
+- Authenticated Pinata file listing and Filebase RPC version checks succeeded. The accounts share storage with local development. The test used no reset, bulk cleanup or direct unpin commands.
+- Vite, `GET /health` and `GET /ready` returned 200. The first liveness probe during process startup reached the port before the listener was ready. Rechecking succeeded. Readiness checks Pinata configuration, so the authenticated listing and subsequent pin lookups were separate checks.
+
+### Sepolia evidence
+
+| File | Transaction | Block | Depth at independent check | Gas used | Effective wei per gas | Cost in Sepolia ETH |
+|---|---|---:|---:|---:|---:|---:|
+| Two-page PDF | [0x7ef97d4207256afddfaa18b281f255da7b79372b9296a4f50ac6fe21e04b8bfe](https://sepolia.etherscan.io/tx/0x7ef97d4207256afddfaa18b281f255da7b79372b9296a4f50ac6fe21e04b8bfe) | 12335430 | 11 | 350525 | 1032969 | 0.000000362081458725 |
+| Binary | [0x5a339b4a662520d4bf471d0e9c84758e3a76fb55f1b7f1064c87e7d5499520ee](https://sepolia.etherscan.io/tx/0x5a339b4a662520d4bf471d0e9c84758e3a76fb55f1b7f1064c87e7d5499520ee) | 12335435 | 6 | 350525 | 977763 | 0.000000342730375575 |
+
+Only two transactions were sent, with nonces 1 and 2. The starting balance was 5.314995979716111795 Sepolia ETH. The combined fee of 704,811,834,300 wei for 701,050 gas exactly reconciled to 5.314995274904277495 Sepolia ETH. This excludes the earlier deployment.
+
+An independent HTTP JSON-RPC client used the same Alchemy endpoint, bypassing the registry adapter. For each Neon record it checked the chain, transaction hash, destination, sender, calldata, receipt success, canonical block hash and height, and all fields of the `Registered` event. A direct `eth_call` to `verify` returned true for the file UUID, version and digest. Etherscan links are for inspection. The evidence came from RPC.
+
+### Timings and data integrity
+
+| Operation in seconds | PDF, 23,785 bytes | Binary, 5,251,072 bytes |
+|---|---:|---:|
+| Edge upload through HTTP 201 | 60.311 | 54.901 |
+| Prepare and sign | 1.041 | 1.117 |
+| Submit signed transaction including network check | 0.119 | 0.148 |
+| Receipt wait through two confirmations | 37.467 | 19.127 |
+| Submission start through confirmed receipt | 37.586 | 19.275 |
+| Commitment read-back | 0.802 | 0.591 |
+| Edge owner download including SHA-256 comparison | 6.384 | 10.563 |
+| Fresh Verify integrity request | 4.989 | 14.555 |
+
+The receipt and read-back timings are inside the upload duration. Temporary timing wrappers observed the real service methods and state commits. Each upload confirmed both providers for every chunk before signing the manifest, waited for the successful receipt at depth two and verified the digest before committing `COMPLETED`. Neon held matching `CONFIRMED` records. The smaller upload spent longer waiting for blocks.
+
+| File | Original and downloaded SHA-256 | Canonical signed manifest SHA-256 |
+|---|---|---|
+| PDF | `6c05a1fa728d515d6f65bd482ebf3c66930bce636c5030f22173de971ce3cf8f` | `ab508e8883f35049eab1e3fcb24c5625025fba15c804d2d948d75bb4389a3392` |
+| Binary | `9431b73c2b398e64fa18b2f3cf4b38045deafaec1d09710e2ddebd62939fa75d` | `8d36119804dd2c0297f76ab39c4907087390ced4a237509997f0b3564e1abca2` |
+
+The verifier checked the ML-DSA-65 signatures with the owner's public key, chunk order, size, digest, Pinata CID and whole ciphertext digest. Provider-specific custody lookups and direct reads verified all six objects. The encrypted PDF occupied 23,801 bytes. The binary split into 5,242,880 and 8,208 bytes. Both totals include the 16-byte GCM tag. The owner envelope recovered a 32-byte key and independent AES-GCM decryption with the expected authenticated context reproduced each original hash.
+
+### Simulated outages with real storage
+
+The isolated Python process injected a read exception in one adapter at a time and confirmed the fault was active. It called the backend verified-copy path with the real file owner, Neon metadata, Sepolia check and surviving provider. Its database transaction was rolled back. No physical outage was caused. With Pinata disabled, the fallback read Filebase once per chunk. With Filebase disabled, Pinata served every chunk first and no fallback was needed. All four results matched the original hashes.
+
+| Disabled provider | PDF verified copy, s | Binary verified copy, s |
+|---|---:|---:|
+| Pinata | 3.916 | 6.387 |
+| Filebase | 4.262 | 6.118 |
+
+### Browser and access checks
+
+Both disposable accounts registered with 201, received 401 for an incorrect password and authenticated with their own JWT. The browser exercised all three overview cards, list navigation, upload progress and processing, loading indicators, replica details, fresh verification and original downloads. File details displayed chain ID 11155111, the correct contract, transaction and manifest hash. The heading `Local Hardhat commitment` in `frontend/src/pages/FileDetails.jsx` is still inaccurate for Sepolia.
+
+The PDF owner and recipient navigated two rendered pages. Edge verified PNG responses, `no-store` and footer pixels with and without a View Only watermark. The owner reached page one in 12.989 s and the restricted recipient in 16.705 s, including the metadata request. A separate first-page render of the verified PDF took 0.4342 s in the isolated worker. The recipient's direct page request after downgrade took 6.404 s.
+
+Username lookup, Manage access, the Shared With Me list and Shared By username passed. The initial 404 became 403 for View Only downloads. Upgrade enabled a matching original download in 8.889 s. Downgrade restored 403 and left preview available. Distinct owner and recipient ML-KEM envelopes recovered the same file key. Permission changes kept the recipient envelope. Revocation removed it, removed the file from the recipient list and returned 404 for preview metadata, page one and download. Re-sharing generated a fresh envelope and restored preview.
+
+### Cleanup and logout
+
+Only the two files registered in this run were eligible. The first harness check stopped before issuing a delete because it expected a remote ID in the replica response. That endpoint supplies CIDs. The corrected check matched provider object IDs in Neon against hashes captured from the upload responses, repeated authenticated provider confirmations, checked for other Neon references and matched every provider, index and CID to the replica list and deletion preview. No application change was needed.
+
+Edge confirmed deletion using the file details dialogs. The binary took 17.727 s and the PDF 11.268 s. Both returned HTTP 200 and `DELETED`. Owner download returned 409 and recipient download returned 404. The Activity page displayed the deletion. Neon retained both tombstones, audit entries and confirmed chain records. Both files had zero envelopes and zero active grants. All six replica rows were `REMOVED`. Independent post-cleanup checks found all three Pinata IDs returned 404 and all three Filebase lookups reported `PIN_MISSING`. Public IPFS caches and immutable chain history can persist.
+
+Both accounts authenticated immediately before logout, received 204 from the browser logout and received 401 on replay of the old JWT. Neon held two revocation records. The two disposable users remain for audit history. There was no account reset or direct deletion from either database.
+
+### Separate regression checks
+
+With hosted and local-chain test flags disabled, Python 3.12 passed 89 tests with seven skips and two upstream deprecation warnings in 23.32 s. Frontend lint passed, Vite built 2,298 modules in 936 ms and all four frontend unit tests passed. These counts exclude the live two-file exercise above. The temporary live harness used the existing Edge and preview helpers with additional receipt, timing and cleanup checks. The generic browser scripts create other uploads and should not be rerun as a read-only check.
+
 ## Registry network selection, 14 December 2026
 
 The backend run below uses the already deployed loopback registry. It appends one disposable commitment on Hardhat. The file workflow uses mock database and storage providers. To run offline only, set `RUN_LOCAL_CHAIN` to `0`. The deployment suite uses a private in-process Hardhat simulation and stubbed Sepolia RPC. No Sepolia credentials are required.

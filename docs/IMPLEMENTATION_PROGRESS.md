@@ -1,5 +1,22 @@
 # SecureShare implementation handoff
 
+## Live Sepolia application test, 14 December 2026
+
+**The operator has deployed the registry and configured the isolated Sepolia profile.** This supersedes the preparation checklist below. Preserve the profile and deployment record. No redeployment is needed. See the [live evidence, transaction links, hashes and timings](TESTING.md#live-sepolia-integration-14-december-2026).
+
+| Area | Measured result |
+|---|---|
+| Services | Sepolia 11155111, registrar, deployed code, isolated Neon revision `0004_permission_levels`, Pinata and Filebase passed. Loopback API health and readiness and Vite returned 200. |
+| Transactions | Exactly two successful registrations at blocks 12335430 and 12335435. Raw RPC matched Neon, the events and signed manifests. Total 701,050 gas and 0.000000704811834300 Sepolia ETH. Remaining 5.314995274904277495 Sepolia ETH. |
+| Edge and crypto | Two accounts and two uploads. PDF 60.311 s, binary 54.901 s. Both originals matched on download. Two owner integrity checks passed. The two-page PDF passed watermark, username, permission changes, revocation and re-sharing checks. |
+| Storage | Six authenticated pin lookups and direct content checks across three encrypted chunks. Four successful verified recoveries with injected adapter failures and real surviving providers. |
+| Cleanup and logout | Both application deletions returned 200. All six managed replicas were independently confirmed absent. No active grants or envelopes remained. Both logouts returned 204 and both revoked tokens returned 401. Two disposable user records, audit history, file tombstones and commitments remain. |
+| Regression | Separate offline backend run 89 passed, 7 skipped, 2 dependency warnings. Frontend lint, build and four tests passed. |
+
+**Next phase.** Prepare a Render staging build and repeat smoke tests there. No hosted backend or frontend deployment was attempted. The backend expects the ignored compiled registry artifact, so build the pinned Solidity contract during packaging or supply its ABI. The Windows freeze in `backend/requirements.lock` unconditionally lists `pywin32`. Use the platform marker in `backend/requirements.txt` or a verified Linux lock. Test Python 3.12 native crypto and PDF dependencies, subprocess memory limits, temporary disk space and request duration with the target runtime. Configure the Sepolia environment via the host secret store. Use one exclusive writer and stop local writes before using the same signer elsewhere. Separate hosting origins need explicit API routing and an appropriate CORS policy. Check the UI's remaining Hardhat heading before a public demonstration.
+
+The current storage accounts span two databases. A database reference check only sees its own installation. Keep reset operations disabled and isolate storage credentials or projects before broader testing. No UI, cryptographic, API, contract or schema changes were made in this test phase.
+
 ## Blockchain deployment preparation, 14 December 2026
 
 **Resume with the [Sepolia runbook](BLOCKCHAIN_DESIGN.md).** The ignored `backend\.env.sepolia` contains placeholders. Enter the dedicated signer, expected public registrar and Alchemy endpoint locally. Run the read-only preflight and review the balance and fee estimate. The operator controls the first broadcast. No Sepolia calls, application deployment, database migration, hosted writes, resets, key regeneration or push were performed during this phase.
