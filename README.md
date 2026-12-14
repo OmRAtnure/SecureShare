@@ -72,7 +72,9 @@ React Router protects the workspace. The session provider signs in using form-en
 
 The workspace uses a relative API URL by default. For an installation serving the API at another path, set the **public** `VITE_API_BASE_URL` (including `/api/v1`) before building. Serve production assets and proxy the API on the same origin. All service credentials belong in the ignored backend environment. The authenticated upload configuration supplies the byte limit from `MAX_UPLOAD_SIZE_MB`.
 
-The dashboard reads every page of visible file metadata. Ownership comes from `owner_id`. Deleted records remain available to owners as tombstones and are excluded from dashboard totals. My Files and Shared With Me filter by filename and extension. Opening a file shows the permitted actions and the last recorded verification. Owner-only controls open the deletion preview, show per-chunk Pinata and Filebase records, or manage username-based sharing. The API enforces access on every operation.
+The dashboard reads every page of visible file metadata. Select **My Files** or **Total Storage** to open your files. Total Storage counts the logical size of your files before replication and excludes deleted records. Select **Shared With Me** to see incoming files, the owner's username in **Shared By**, and your access level. Both lists support filename search and extension filters. Searching and filtering by owner username is planned for a future release.
+
+In **Shared With Me**, select a filename to open its details and choose **Preview file**. View & Download grants also show **Download**. My Files and recent uploads have direct preview links. Owner-only controls open the deletion preview, show per-chunk Pinata and Filebase records, or manage username-based sharing. FastAPI enforces access for every operation.
 
 Uploads send multipart field `file` with one idempotency key per selection. Browser progress covers transfer to FastAPI. The backend encrypts, replicates, signs and commits the file. Only `COMPLETED` confirms success. Following an interrupted response, retry the same selection or inspect My Files. Use the file's cleanup preview for partial uploads. Downloads are authenticated binary responses, verified and decrypted by the backend. The browser buffers the returned Blob in memory.
 
@@ -80,7 +82,7 @@ Integrity details show a historical local Hardhat receipt. Verify integrity runs
 
 ### Frontend checks and manual walkthrough
 
-Choose **Preview** beside a completed file to open a PDF, still JPG/JPEG, PNG, WebP, TXT or CSV. In **Share / manage access**, find the recipient by username and select **View Only** or **View & Download**. The new sharing form defaults to View Only. Restricted pages carry the viewer's username and the UTC time in the image itself. The recipient can still capture the screen or save a rendered page. [Postman walkthrough](docs/API_DOCUMENTATION.md#test-protected-previews-in-postman)
+Previews support PDF, still JPG/JPEG, PNG, WebP, TXT and CSV. In **Share / manage access**, find the recipient by username and select **View Only** or **View & Download**. The new sharing form defaults to View Only. Restricted pages carry the viewer's username and the UTC time in the image itself. The recipient can still capture the screen or save a rendered page. [Postman walkthrough](docs/API_DOCUMENTATION.md#test-protected-previews-in-postman)
 
 ```powershell
 Set-Location E:\BE_final_year_Project

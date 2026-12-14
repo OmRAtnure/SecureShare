@@ -68,6 +68,7 @@ try {
   fileId = body.id || body.detail?.file_id
   console.log('Upload response:', reply.status(), body.status || 'incomplete')
   assert.equal(body.status, 'COMPLETED', 'Backend did not confirm upload')
+  assert.equal(body.owner_username, owner.username)
   await page.getByText('Upload completed.').waitFor()
   await page.getByRole('link', { name: 'My Files', exact: true }).click()
   await page.getByRole('link', { name: filename, exact: true }).click()
@@ -95,7 +96,9 @@ try {
   await page.getByRole('button', { name: 'Confirm share' }).click()
   await page.getByText('Active', { exact: true }).waitFor()
   await page.getByText(recipient.username, { exact: true }).waitFor()
-  await recipient.page.getByRole('link', { name: 'Shared With Me' }).click()
+  await recipient.page.getByRole('main').getByRole('link', { name: /Shared With Me/ }).click()
+  await recipient.page.getByRole('cell', { name: owner.username, exact: true }).waitFor()
+  assert.equal(await recipient.page.getByRole('columnheader', { name: 'Preview' }).count(), 0)
   await recipient.page.getByRole('link', { name: filename, exact: true }).click()
   await recipient.page.getByText('Chain ID', { exact: true }).waitFor()
   assert.equal(await recipient.page.getByRole('button', { name: 'Delete file' }).count(), 0)

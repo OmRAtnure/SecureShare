@@ -1,5 +1,24 @@
 # Tests and measured results
 
+## Workspace navigation and file ownership
+
+Start Vite on loopback port 5173 for the controlled Edge checks. The browser tests use fixture responses and a temporary loopback receiver for native upload progress. The separate Neon test exercises the real paginated query inside a transaction and rolls back its fixture rows.
+
+```powershell
+Set-Location E:\BE_final_year_Project
+npm.cmd --prefix frontend run lint
+npm.cmd --prefix frontend run build
+npm.cmd --prefix frontend test
+node --test frontend/tests/ui-states.mjs
+.\.venv\Scripts\python.exe -m pytest backend/tests -q --tb=no -p no:logging
+$env:RUN_LIVE_DB = '1'
+try {
+  .\.venv\Scripts\python.exe -m pytest backend/tests/test_database.py::test_file_list_owner_names_and_access -q --tb=no -p no:logging
+} finally {
+  Remove-Item Env:RUN_LIVE_DB
+}
+```
+
 ## Permission levels and preview rendering
 
 Use the project interpreter from the repository root. Start the migrated API, Vite and the existing loopback Hardhat registry before running the Edge tests. The two live commands below use the configured Neon branch and pinning accounts. They create disposable registrations, files and audit history.

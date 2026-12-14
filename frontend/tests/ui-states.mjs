@@ -1,5 +1,6 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
 import { chromium } from 'playwright-core'
 
 let browser
@@ -42,15 +43,152 @@ test('mobile workspace shows loading, retries a failed list and clears memory on
     return true
   })
   await page.getByRole('heading', { name: 'Workspace overview' }).waitFor()
-  await page.getByText('Loading…').waitFor()
+  const loading = page.getByText('Loading file totals and recent uploads…')
+  await loading.waitFor()
+  assert.equal(await page.getByRole('main').locator('[aria-hidden="true"] .panel').count(), 4)
   release()
   await page.getByText('Storage temporarily unavailable').waitFor()
+  assert.equal(await loading.count(), 0)
   await page.getByRole('button', { name: 'Retry' }).click()
   await page.getByText('No uploads yet.').waitFor()
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
   await page.reload()
   await page.waitForURL('**/login')
 })
+test('dashboard cards work by keyboard and pointer, and owned files keep their previews', async t => {
+  const file = { id: 'owned', owner_id: 'owner', owner_username: 'tester', name: 'notes.txt', size: 512,
+    effective_permission: 'OWNER', status: 'COMPLETED', verification: 'VERIFIED', created_at: '2026-01-01T00:00:00Z' }
+  const page = await fixture(t, async (route, path) => {
+    if (path !== '/files') return false
+    await route.fulfill({ json: [file, { ...file, id: 'gone', status: 'DELETED' }] })
+    return true
+  })
+  const main = page.getByRole('main')
+  const card = main.getByRole('link', { name: /My Files 1/ })
+  await card.focus()
+  assert.equal(await card.evaluate(node => getComputedStyle(node).cursor), 'pointer')
+  await page.keyboard.press('Enter')
+  await page.waitForURL('**/my-files')
+  await page.getByRole('columnheader', { name: 'Preview' }).waitFor()
+  await page.getByRole('link', { name: 'Preview notes.txt' }).waitFor()
+  assert.equal(await page.getByRole('columnheader', { name: 'Shared By' }).count(), 0)
+  await page.getByRole('link', { name: 'Overview', exact: true }).click()
+  await main.getByRole('link', { name: /Total Storage 512 B/ }).click({ position: { x: 8, y: 8 } })
+  await page.waitForURL('**/my-files')
+})
+
+test('detail, replica and permission placeholders clear and pending grants cannot be repeated', async t => {
+  const file = { id: 'item', owner_id: 'owner', owner_username: 'tester', name: 'notes.txt', size: 10,
+    effective_permission: 'OWNER', status: 'COMPLETED', verification: 'UNCHECKED', created_at: '2026-01-01T00:00:00Z' }
+  const detail = Promise.withResolvers()
+  const replicas = Promise.withResolvers()
+  const permissions = Promise.withResolvers()
+  const share = Promise.withResolvers()
+  const change = Promise.withResolvers()
+  const revoke = Promise.withResolvers()
+  const grants = []
+  const page = await fixture(t, async (route, path) => {
+    if (path === '/files') await route.fulfill({ json: [file] })
+    else if (path === '/files/item') {
+      await detail.promise
+      await route.fulfill({ json: file })
+    } else if (path === '/files/item/replicas') {
+      await replicas.promise
+      await route.fulfill({ json: { chunks: [], confirmed_replicas: 0, target_per_chunk: 2 } })
+    } else if (path === '/files/item/permissions') {
+      await permissions.promise
+      await route.fulfill({ json: grants })
+    } else if (path === '/users/lookup') await route.fulfill({ json: { id: 'guest', username: 'casey' } })
+    else if (path === '/files/item/share') {
+      const grant = { ...route.request().postDataJSON(), active: true, recipient_username: 'casey' }
+      grants.push(grant)
+      await share.promise
+      await route.fulfill({ json: grant })
+    } else if (path === '/files/item/share/guest' && route.request().method() === 'PATCH') {
+      await change.promise
+      grants[0].permission_level = route.request().postDataJSON().permission_level
+      await route.fulfill({ json: grants[0] })
+    } else if (path === '/files/item/share/guest' && route.request().method() === 'DELETE') {
+      await revoke.promise
+      grants[0].active = false
+      await route.fulfill({ status: 204 })
+    } else return false
+    return true
+  })
+  await page.getByRole('link', { name: file.name, exact: true }).click()
+  await page.getByText('Loading file details…').waitFor()
+  detail.resolve()
+  await page.getByText('Loading storage replicas…').waitFor()
+  replicas.resolve()
+  await page.getByText('No chunks recorded.').waitFor()
+  await page.getByRole('button', { name: 'Share / manage access' }).click()
+  await page.getByText('Loading permissions…').waitFor()
+  permissions.resolve()
+  await page.getByLabel('Recipient username').fill('casey')
+  await page.getByRole('button', { name: 'Find recipient' }).click()
+  const confirm = page.getByRole('button', { name: 'Confirm share' })
+  await confirm.click()
+  await page.getByText('Sharing the file…').waitFor()
+  assert.ok(await confirm.isDisabled())
+  await confirm.evaluate(button => button.click())
+  share.resolve()
+  await page.getByLabel('Permission for casey').waitFor()
+  assert.equal(grants.length, 1)
+  assert.equal(grants[0].permission_level, 'VIEW_ONLY')
+  assert.equal(await page.getByText('Sharing the file…').count(), 0)
+  const permission = page.getByLabel('Permission for casey')
+  await permission.selectOption('VIEW_DOWNLOAD')
+  await page.getByText('Updating permission…').waitFor()
+  assert.ok(await permission.isDisabled())
+  change.resolve()
+  await page.getByText('casey now has View & Download access.').waitFor()
+  await page.getByRole('button', { name: 'Revoke access' }).click()
+  const remove = page.getByRole('button', { name: 'Confirm revocation' })
+  await remove.click()
+  await page.getByText('Revoking access…').waitFor()
+  assert.ok(await remove.isDisabled())
+  revoke.resolve()
+  await page.getByText('Revoked', { exact: true }).waitFor()
+  assert.equal(await permission.count(), 0)
+})
+
+test('a download grant exposes preview and original with distinct download and verification states', async t => {
+  const file = { id: 'shared', owner_id: 'another', owner_username: 'taylor', name: 'ledger.csv', size: 3,
+    effective_permission: 'VIEW_DOWNLOAD', status: 'COMPLETED', verification: 'UNCHECKED', created_at: '2026-01-01T00:00:00Z' }
+  const download = Promise.withResolvers()
+  const verify = Promise.withResolvers()
+  const page = await fixture(t, async (route, path) => {
+    if (path === '/files') await route.fulfill({ json: [file] })
+    else if (path === '/files/shared') await route.fulfill({ json: file })
+    else if (path === '/files/shared/download') {
+      await download.promise
+      await route.fulfill({ contentType: 'application/octet-stream', body: Buffer.from('a,b') })
+    } else if (path === '/files/shared/verify') {
+      await verify.promise
+      file.verification = 'VERIFIED'
+      await route.fulfill({ json: { verification: file.verification } })
+    } else return false
+    return true
+  })
+  await page.getByRole('navigation').getByRole('link', { name: 'Shared With Me' }).click()
+  await page.getByRole('cell', { name: 'View & Download' }).waitFor()
+  await page.getByRole('link', { name: file.name, exact: true }).click()
+  await page.getByRole('link', { name: 'Preview file' }).waitFor()
+  const button = page.getByRole('button', { name: 'Download', exact: true })
+  const check = page.getByRole('button', { name: 'Verify integrity' })
+  await button.click()
+  await page.getByText('Preparing your verified download…').waitFor()
+  assert.ok(await button.isDisabled())
+  const event = page.waitForEvent('download')
+  download.resolve()
+  assert.equal((await event).suggestedFilename(), file.name)
+  await check.click()
+  await page.getByText('Verifying file integrity…').waitFor()
+  assert.ok(await check.isDisabled())
+  verify.resolve()
+  await page.getByText('Verification result: VERIFIED').waitFor()
+})
+
 test('revoked bearer returned by route check clears the private workspace', async t => {
   let revoked = false
   const page = await fixture(t, async (route, path) => {
@@ -60,14 +198,14 @@ test('revoked bearer returned by route check clears the private workspace', asyn
   })
   await page.getByText('No uploads yet.').waitFor()
   revoked = true
-  await page.getByRole('link', { name: 'My Files' }).click()
+  await page.getByRole('link', { name: 'My Files', exact: true }).click()
   await page.waitForURL('**/login')
   await page.getByText('Your session has ended. Sign in again.').waitFor()
   assert.equal(await page.getByRole('navigation').count(), 0)
 })
 
 test('a view-only recipient navigates raster pages and loses the image on a rejected session', async t => {
-  const file = { id: 'item', owner_id: 'another', name: 'manual.pdf', status: 'COMPLETED', size: 20,
+  const file = { id: 'item', owner_id: 'another', owner_username: 'casey', name: 'manual.pdf', status: 'COMPLETED', size: 20,
     effective_permission: 'VIEW_ONLY', verification: 'VERIFIED', created_at: '2026-01-01T00:00:00Z' }
   let expired = false
   const page = await fixture(t, async (route, path) => {
@@ -82,8 +220,17 @@ test('a view-only recipient navigates raster pages and loses the image on a reje
     } else return false
     return true
   })
-  await page.getByRole('link', { name: 'Shared With Me' }).click()
+  await page.getByRole('main').getByRole('link', { name: /Shared With Me/ }).click()
   await page.getByRole('cell', { name: 'View Only' }).waitFor()
+  await page.getByRole('columnheader', { name: 'Shared By' }).waitFor()
+  await page.getByRole('cell', { name: 'casey' }).waitFor()
+  assert.equal(await page.getByRole('columnheader', { name: 'Preview' }).count(), 0)
+  await page.getByLabel('Search files').fill('casey')
+  await page.getByText('No files match your filters.').waitFor()
+  await page.getByLabel('Search files').fill('manual')
+  await page.getByLabel('File type (extension)').selectOption('Image')
+  await page.getByText('No files match your filters.').waitFor()
+  await page.getByLabel('File type (extension)').selectOption('PDF')
   await page.getByRole('link', { name: file.name, exact: true }).click()
   await page.getByRole('button', { name: 'Verify integrity' }).waitFor()
   assert.equal(await page.getByRole('button', { name: 'Download', exact: true }).count(), 0)
@@ -122,11 +269,23 @@ test('partial upload opens the recorded file and pending cleanup can be retried'
   const file = { id, owner_id: 'owner', name: 'fixture.txt', size: 12, status: 'CLEANUP_PENDING',
     verification: 'UNCHECKED', created_at: '2026-01-01T00:00:00Z' }
   let deletes = 0
+  let submissions = 0
+  const upload = Promise.withResolvers()
+  // A fulfilled Playwright route skips the browser's native upload progress events.
+  const receiver = createServer(async (request, response) => {
+    submissions++
+    request.resume()
+    await upload.promise
+    response.writeHead(503, { 'Content-Type': 'application/json' })
+    response.end(JSON.stringify({ detail: { reason: 'Upload incomplete', file_id: id } }))
+  })
+  await new Promise(resolve => receiver.listen(0, '127.0.0.1', resolve))
+  t.after(() => { upload.resolve(); receiver.closeAllConnections(); receiver.close() })
   const page = await fixture(t, async (route, path) => {
     if (path === '/upload-config') await route.fulfill({ json: { max_upload_bytes: 1024 } })
     else if (path === '/files/upload') {
       assert.match(route.request().headers()['idempotency-key'], /^[0-9a-f-]{36}$/)
-      await route.fulfill({ status: 503, json: { detail: { reason: 'Upload incomplete', file_id: id } } })
+      await route.continue({ url: 'http://127.0.0.1:' + receiver.address().port + '/upload' })
     } else if (path === base && route.request().method() === 'DELETE') {
       assert.equal(new URL(route.request().url()).searchParams.get('confirm'), id)
       file.status = ++deletes === 1 ? 'DELETE_PENDING' : 'DELETED'
@@ -145,7 +304,13 @@ test('partial upload opens the recorded file and pending cleanup can be retried'
   await page.getByText(/File exceeds the configured limit/).waitFor()
   await page.getByLabel('Choose file').setInputFiles({ name: file.name, mimeType: 'text/plain', buffer: Buffer.alloc(file.size) })
   await page.getByRole('button', { name: 'Upload file', exact: true }).click()
+  const submit = page.getByRole('button', { name: 'Upload file', exact: true })
+  await page.getByText(/Transfer complete. The server is processing/).waitFor()
+  assert.equal(await submit.isDisabled(), true)
+  await submit.evaluate(button => button.click())
+  upload.resolve()
   await page.getByText(/Recorded status: CLEANUP_PENDING/).waitFor()
+  assert.equal(submissions, 1)
   await page.getByRole('link', { name: 'View file details' }).click()
   for (const message of [/Cleanup status: DELETE_PENDING/, /Deletion confirmed\./]) {
     await page.getByRole('button', { name: 'Retry cleanup' }).click()

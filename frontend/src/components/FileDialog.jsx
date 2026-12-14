@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { request, transferTimeout } from '../services/api'
 import { useResource } from '../services/useResource'
 import ResourceState from './ResourceState'
+import { Pending } from './Loading'
 import { labels } from '../services/permissions'
 
 export default function FileDialog({ file, mode, onClose, onDeleted, onDenied }) {
@@ -13,7 +14,7 @@ export default function FileDialog({ file, mode, onClose, onDeleted, onDenied })
   const [recipient, setRecipient] = useState(null)
   const [level, setLevel] = useState('VIEW_ONLY')
   const [revoking, setRevoking] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   useEffect(() => {
@@ -21,25 +22,26 @@ export default function FileDialog({ file, mode, onClose, onDeleted, onDenied })
     node.showModal()
     return () => node.close()
   }, [])
-  async function run(operation) {
-    setBusy(true)
+  async function run(status, operation) {
+    if (busy) return
+    setBusy(status)
     setError('')
     setMessage('')
     try { await operation() } catch (e) {
       setError(e.message)
       if (e.status === 404 && e.message === 'File unavailable') onDenied()
-    } finally { setBusy(false) }
+    } finally { setBusy('') }
   }
   function lookup(e) {
     e.preventDefault()
-    run(async () => {
+    run('Looking up the recipient…', async () => {
       const found = await request('/users/lookup', { params: { username } })
       if (found.id === file.owner_id) throw new Error('Choose someone other than the owner.')
       setRecipient(found)
     })
   }
   function share() {
-    run(async () => {
+    run('Sharing the file…', async () => {
       const grant = await request(base + '/share', { method: 'POST', data: { recipient_id: recipient.id, permission_level: level } })
       if (!grant.active) throw new Error('The server did not confirm access.')
       setMessage('Access confirmed for ' + recipient.username + '.')
@@ -50,7 +52,7 @@ export default function FileDialog({ file, mode, onClose, onDeleted, onDenied })
     })
   }
   function revoke(id) {
-    run(async () => {
+    run('Revoking access…', async () => {
       await request(base + '/share/' + id, { method: 'DELETE' })
       setRevoking('')
       setMessage('Access revoked.')
@@ -58,7 +60,7 @@ export default function FileDialog({ file, mode, onClose, onDeleted, onDenied })
     })
   }
   function change(grant, permission_level) {
-    run(async () => {
+    run('Updating permission…', async () => {
       const updated = await request(base + '/share/' + grant.recipient_id, {
         method: 'PATCH', data: { permission_level },
       })
@@ -67,21 +69,23 @@ export default function FileDialog({ file, mode, onClose, onDeleted, onDenied })
     })
   }
   function remove() {
-    run(async () => {
+    run('Deleting the file and releasing managed copies…', async () => {
       const reply = await request(base, { method: 'DELETE', params: { confirm: resource.data.file_id }, timeout: transferTimeout })
       onDeleted(reply.status)
     })
   }
   return <dialog ref={dialog} aria-labelledby="dialog-title" onCancel={e => { e.preventDefault(); if (!busy) onClose() }}>
     <div className="space-y-5"><h2 id="dialog-title">{deleting ? 'Confirm deletion' : 'Manage access'}</h2>
-      <p className="break-all">{file.name}</p><ResourceState resource={resource} />
+      <p className="break-all">{file.name}</p>
+      <ResourceState resource={resource} layout="compact" message={deleting ? 'Loading deletion preview…' : 'Loading permissions…'} />
+      {busy && <Pending>{busy}</Pending>}
       {resource.data && (deleting ? <>
         <p>SecureShare releases managed pins and revokes file access. Independent IPFS caches and previously downloaded plaintext may persist.</p>
         <p>Recorded status <strong>{resource.data.status}</strong></p>
         {resource.data.replicas.length ? <ul className="space-y-1 text-sm">{resource.data.replicas.map(r =>
           <li key={r.index + r.provider}>Chunk {r.index} · {r.provider} · {r.action.replaceAll('_', ' ')}</li>)}</ul> : <p>No recorded replicas.</p>}
         <button className="danger" disabled={busy || !resource.data.eligible} onClick={remove}>
-          {busy ? 'Removing managed copies…' : 'Confirm deletion'}</button></> : <>
+          Confirm deletion</button></> : <>
         <form onSubmit={lookup} className="space-y-3"><label>Recipient username<input required value={username}
           pattern="[a-zA-Z0-9_.\-]{3,64}" disabled={busy}
           onChange={e => { setUsername(e.target.value); setRecipient(null) }} /></label>

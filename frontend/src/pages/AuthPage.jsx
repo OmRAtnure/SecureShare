@@ -3,6 +3,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { ShieldCheck } from 'lucide-react'
 import { useSession } from '../services/session'
 import { request } from '../services/api'
+import { Pending } from '../components/Loading'
 
 export default function AuthPage({ register }) {
   const { login, notice } = useSession()
@@ -12,6 +13,7 @@ export default function AuthPage({ register }) {
   const [busy, setBusy] = useState(false)
   async function submit(event) {
     event.preventDefault()
+    if (busy) return
     const { username, password } = Object.fromEntries(new FormData(event.currentTarget))
     if (register && (Array.from(password).length < 12 || Array.from(password).length > 128)) {
       setError('Choose a password with 12 to 128 characters.')
@@ -37,7 +39,10 @@ export default function AuthPage({ register }) {
       <label>Password<input name="password" type="password" autoComplete={register ? 'new-password' : 'current-password'} required /></label>
       {register && <p className="muted">Use 12–128 characters.</p>}
       {error && <p role="alert">{error}</p>}
-      <button className="primary w-full" disabled={busy}>{busy ? 'Please wait…' : register ? 'Create account' : 'Sign in'}</button>
+      <button className="primary w-full" disabled={busy}>
+        {busy ? <Pending>{register ? 'Creating your account…' : 'Signing in…'}</Pending>
+          : register ? 'Create account' : 'Sign in'}
+      </button>
     </form>
     <Link to={register ? '/login' : '/register'}>{register ? 'Back to sign in' : 'Create an account'}</Link>
   </section></main>

@@ -4,6 +4,7 @@ import { request, transferTimeout } from '../services/api'
 import { labels } from '../services/permissions'
 import { useResource } from '../services/useResource'
 import ResourceState from '../components/ResourceState'
+import { Pending } from '../components/Loading'
 
 function RasterPage({ base, number, zoom, revalidate }) {
   const [result, setResult] = useState(null)
@@ -24,7 +25,7 @@ function RasterPage({ base, number, zoom, revalidate }) {
       })
     return () => { controller.abort(); if (url) URL.revokeObjectURL(url) }
   }, [base, number, retry, revalidate])
-  if (!result || result.retry !== retry) return <p role="status">Rendering page {number}…</p>
+  if (!result || result.retry !== retry) return <Pending>Rendering page {number}…</Pending>
   if (result.error) return <div role="alert">{result.error} <button className="secondary" onClick={() => setRetry(r => r + 1)}>Retry page</button></div>
   return <div className="overflow-auto rounded-lg bg-[#eef2ec] p-2"><img alt={'Rendered page ' + number}
     src={result.url} className="mx-auto h-auto max-w-none" style={{ width: zoom + '%' }} /></div>
@@ -66,6 +67,7 @@ export default function FilePreview() {
     window.addEventListener('focus', recheck)
     return () => { clearInterval(timer); controller.abort(); window.removeEventListener('focus', recheck) }
   }, [base, data, reload])
-  return <div className="space-y-5"><Link to={base}>Back to file details</Link><ResourceState resource={meta} />
+  return <div className="space-y-5"><Link to={base}>Back to file details</Link>
+    <ResourceState resource={meta} message="Preparing the file preview…" />
     {data && <Viewer base={base} metadata={data} revalidate={reload} />}</div>
 }

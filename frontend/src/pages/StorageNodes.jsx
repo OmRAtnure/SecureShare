@@ -7,7 +7,7 @@ export default function ReplicaDetails({ id }) {
   const r = replicas.data
   return <section className="panel space-y-3"><h2>Storage replicas</h2>
     <p className="muted">Recorded Pinata and Filebase inspections. Fully replicated files can be retrieved through either provider. New uploads require both.</p>
-    <ResourceState resource={replicas} />
+    <ResourceState resource={replicas} layout="table" message="Loading storage replicas…" />
     {r && <><p>{r.confirmed_replicas} confirmed replicas · Target {r.target_per_chunk} per chunk</p>
       <p>Fully replicated at last check: <strong>{r.fully_replicated_at_last_check ? 'Yes' : 'No'}</strong></p>
       {r.chunks.length ? <div className="overflow-x-auto"><table><thead><tr>{['Chunk','Provider','CID','Recorded status','Verified','Error'].map(s => <th key={s}>{s}</th>)}</tr></thead>

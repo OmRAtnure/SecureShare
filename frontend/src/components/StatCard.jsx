@@ -1,6 +1,8 @@
-export default function StatCard({ title, value, description, icon: Icon, color }) {
+import { Link } from 'react-router-dom'
+
+export default function StatCard({ to, title, value, description, icon: Icon, color }) {
   return (
-    <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+    <Link to={to} className="block cursor-pointer rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition-colors hover:border-[#8db59d] hover:bg-[#fbfdfb] hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#245c45]">
       <div className="flex items-center justify-between">
         <div>
           <p className="text-sm text-slate-500">{title}</p>
@@ -11,9 +13,9 @@ export default function StatCard({ title, value, description, icon: Icon, color 
         </div>
 
         <div className={`p-3 rounded-lg ${color}`}>
-          <Icon size={24} />
+          <Icon size={24} aria-hidden="true" />
         </div>
       </div>
-    </div>
+    </Link>
   )
 }

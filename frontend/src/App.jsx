@@ -4,6 +4,7 @@ import { request, setToken } from './services/api'
 import { Session } from './services/session'
 import { useResource } from './services/useResource'
 import ResourceState from './components/ResourceState'
+import { Pending } from './components/Loading'
 import DashboardLayout from './layouts/DashboardLayout'
 import Dashboard from './pages/Dashboard'
 import MyFiles from './pages/MyFiles'
@@ -15,7 +16,9 @@ import FilePreview from './pages/FilePreview'
 
 function ProtectedWorkspace() {
   const identity = useResource('/auth/me')
-  return identity.data ? <DashboardLayout /> : <main className="panel"><ResourceState resource={identity} /></main>
+  return identity.data ? <DashboardLayout /> : <main className="grid min-h-screen place-items-center">
+    <ResourceState resource={identity} message="Checking your session…" />
+  </main>
 }
 
 export default function App() {
@@ -60,7 +63,7 @@ export default function App() {
         'Signed out on this device. The server did not confirm token revocation.')
     } finally { setLeaving(false) }
   }
-  if (leaving) return <main className="panel">Signing out…</main>
+  if (leaving) return <main className="grid min-h-screen place-items-center"><Pending>Signing out…</Pending></main>
   return <Session.Provider value={{ user: account?.user, login, logout, notice }}>
     <Routes>
       {['login', 'register'].map(path => <Route key={path} path={'/' + path}

@@ -1,5 +1,28 @@
 # SecureShare implementation handoff
 
+## Dashboard navigation, loading states and owner names, 14 December 2026
+
+Dashboard cards now link to their corresponding lists. Shared With Me shows the owner's username and access level. Selecting a filename opens file details with the authorized preview and download actions. My Files and recent uploads retain their direct preview links. Filename search and extension filters remain available. Owner-username search and filtering are future scope.
+
+The upload, list and detail API responses include `owner_username`. The list query selects the owner's username in the same query as the file and permission. The UI reuses accessible skeletons and motion-sensitive indicators. Transfer progress measures browser bytes, and a separate processing status lasts until the server replies.
+
+| Check | Measured outcome |
+|---|---|
+| Python 3.12.16 default suite | 60 passed, seven opt-in skips and two dependency deprecation warnings in 24.93 seconds. Coverage includes owner identity on upload and detail, allowed previews, blocked original downloads, level changes and revocation. |
+| Live Neon file listing | One targeted test passed in 14.58 seconds. It exercised owner and recipient rows, pagination, a permission upgrade and disappearance after revocation. The transaction rolled back all fixture rows. |
+| Frontend | Lint passed, Vite built 2,298 modules and four unit tests passed. |
+| Microsoft Edge | Eight controlled browser tests passed in 15.46 seconds. Checks included all three card destinations, both file table layouts, filename search and filters, loading and retry, duplicate submission prevention, preview navigation, downloads, verification, changing grants and revocation. |
+
+The local FastAPI and Hardhat listeners were offline at inspection. This pass used live Neon separately from the controlled Edge workflow. The complete browser workflow against both providers and the local chain remains an opt-in check via `npm.cmd --prefix frontend run test:previews`. [Reproduction commands](TESTING.md#workspace-navigation-and-file-ownership)
+
+### Files changed
+
+- Backend under `backend/` — `app/api/v1/routes.py`, `app/schemas/api.py`, `tests/test_database.py`, `tests/test_workflows.py`.
+- React shell and components under `frontend/src/` — `App.jsx`, `components/Loading.jsx`, `components/ResourceState.jsx`, `components/StatCard.jsx`, `components/FileTable.jsx`, `components/FileDialog.jsx`.
+- Pages under `frontend/src/pages/` — `AuthPage.jsx`, `Dashboard.jsx`, `FileDetails.jsx`, `FilePreview.jsx`, `IntegrityLogs.jsx`, `MyFiles.jsx`, `StorageNodes.jsx`, `UploadFile.jsx`.
+- Browser tests under `frontend/tests/` — `ui-states.mjs` and `live-browser.mjs`.
+- Documentation — `README.md`, `docs/API_DOCUMENTATION.md`, `docs/TESTING.md`, `docs/IMPLEMENTATION_PROGRESS.md`.
+
 ## Recipient permission levels and protected previews, 12 December 2026
 
 The API enforces owner, view-only and view-and-download access. Manage Access shows usernames and supports in-place permission changes. The viewer requests verified metadata and one raster page at a time with the user's bearer token. Restricted pages contain server-rendered viewer and time watermarks. [Contracts and manual Postman requests](API_DOCUMENTATION.md#test-protected-previews-in-postman) · [Trust boundary and limits](SECURITY.md#preview-access)

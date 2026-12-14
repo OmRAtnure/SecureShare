@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { request, transferTimeout } from '../services/api'
 import { useResource } from '../services/useResource'
 import ResourceState from '../components/ResourceState'
+import { Pending } from '../components/Loading'
 import {
   Upload,
   FileText,
@@ -180,7 +181,7 @@ export default function UploadFile() {
         <p className="mt-4 text-center text-xs text-[#89928a]">
           {limit && 'Maximum file size: ' + formatFileSize(limit)}
         </p>
-        <ResourceState resource={config} />
+        <ResourceState resource={config} message="Checking the upload limit…" />
 
         {/* Selected file */}
         {selectedFile && (
@@ -238,8 +239,13 @@ export default function UploadFile() {
 
         {/* Upload button */}
         {record && <Link className="block mt-3" to={'/files/' + record}>View file details</Link>}
-        {busy && <div className="mt-4" role="status"><progress aria-label="Transfer progress" max="100" value={progress} />
-          <p>{progress < 100 ? 'Transferring to backend: ' + progress + '%' : 'Transfer complete. Waiting for the backend to finish.'}</p></div>}
+        {busy && <div className="mt-4 space-y-2 text-[#245c45]">
+          <Pending>{progress < 100 ? 'Uploading to the server…' : 'Transfer complete. The server is processing your file…'}</Pending>
+          {progress < 100 && <div className="flex items-center gap-3 text-sm">
+            <progress className="h-2 w-full accent-[#245c45]" aria-label="Transfer progress" max="100" value={progress} />
+            <span>{progress}%</span>
+          </div>}
+        </div>}
         <button
           onClick={handleUpload}
           disabled={!selectedFile || busy || !limit}

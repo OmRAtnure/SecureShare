@@ -23,6 +23,8 @@ Base URL `http://127.0.0.1:8000`. [Swagger UI](http://127.0.0.1:8000/docs) lists
 | GET /api/v1/files/{id}/integrity | Stored commitment, receipt metadata and last verification outcome. |
 | GET /api/v1/audit | Current user's actions and outcomes. Optional `limit` and `offset`. |
 
+Upload, list and detail responses include `owner_username` in each `FileView`. This public display name comes from the existing user identified by `owner_id`. The list query joins the owner username once per page. Clients use the UUID for identity and the existing `effective_permission` for displaying actions. FastAPI independently authorizes each request. This response addition requires no database migration.
+
 Owner replica status, deletion preview and confirmed file deletion are documented in the [Postman walkthrough](REPLICATION.md).
 
 ## Example session
