@@ -12,6 +12,9 @@ test("local registry enforces writer and sequential immutable versions", async (
     const other = await provider.getSigner(1);
     const { abi, bytecode } = JSON.parse(await readFile(new URL(
       "../artifacts/contracts/IntegrityRegistry.sol/IntegrityRegistry.json", import.meta.url)));
+    const packaged = JSON.parse(await readFile(new URL(
+      "../../backend/app/services/blockchain/IntegrityRegistry.abi.json", import.meta.url)));
+    assert.deepEqual(packaged, abi, "Refresh the backend ABI after changing the contract");
     const registry = await new ContractFactory(abi, bytecode, owner).deploy(await owner.getAddress());
     await registry.waitForDeployment();
     const file = hexlify(randomBytes(16)), hash = hexlify(randomBytes(32)), next = hexlify(randomBytes(32));

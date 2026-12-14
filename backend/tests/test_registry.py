@@ -40,16 +40,12 @@ def test_wrong_network(monkeypatch, network, chain, url):
 
 
 @pytest.fixture
-def settings(monkeypatch, tmp_path):
+def settings(monkeypatch):
     configure(monkeypatch, "sepolia", 11155111, SEPOLIA)
     writer = Account.create()
     monkeypatch.setenv("BLOCKCHAIN_PRIVATE_KEY", Web3.to_hex(writer.key))
     monkeypatch.setenv("BLOCKCHAIN_REGISTRAR_ADDRESS", writer.address)
     monkeypatch.setenv("BLOCKCHAIN_CONTRACT_ADDRESS", Account.create().address)
-    monkeypatch.setattr(registry, "BACKEND", tmp_path / "backend")
-    artifact = tmp_path / "blockchain/artifacts/contracts/IntegrityRegistry.sol/IntegrityRegistry.json"
-    artifact.parent.mkdir(parents=True)
-    artifact.write_text('{"abi":[]}')
     return writer
 
 

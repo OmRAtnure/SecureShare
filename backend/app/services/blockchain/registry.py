@@ -1,5 +1,6 @@
 import json
 import logging
+from pathlib import Path
 import re
 from time import monotonic, sleep
 
@@ -8,7 +9,7 @@ from requests.exceptions import RequestException
 from web3 import Web3
 from web3.exceptions import TransactionIndexingInProgress, TransactionNotFound, Web3RPCError
 
-from app.core.config import BACKEND, ConfigurationError, blockchain_rpc, required
+from app.core.config import ConfigurationError, blockchain_rpc, required
 
 # These libraries include the endpoint (and therefore the Alchemy key) in debug output.
 for logger in ("web3.providers.HTTPProvider", "web3._utils.http_session_manager.HTTPSessionManager",
@@ -45,10 +46,8 @@ class Registry:
             self.confirmations, self.timeout, self.poll = 2, 180, 3
         else:
             self.confirmations, self.timeout, self.poll = 1, 45, 0.25
-        artifact = BACKEND.parent / "blockchain/artifacts/contracts/IntegrityRegistry.sol/IntegrityRegistry.json"
-        if not artifact.exists():
-            raise ConfigurationError("Build the registry contract")
-        self.contract = self.web.eth.contract(address=self.address, abi=json.loads(artifact.read_text())["abi"])
+        abi = Path(__file__).with_name("IntegrityRegistry.abi.json")
+        self.contract = self.web.eth.contract(address=self.address, abi=json.loads(abi.read_text(encoding="utf-8")))
 
     def check_network(self):
         if self.web.eth.chain_id != self.chain_id:
