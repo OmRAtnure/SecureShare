@@ -95,7 +95,7 @@ def ready():
         checks["filebase_rpc"] = "unavailable"
     try:
         Registry().check()
-        checks["local_registry"] = "ready"
+        checks["blockchain_registry"] = "ready"
     except Exception:
-        checks["local_registry"] = "unavailable"
+        checks["blockchain_registry"] = "unavailable"
     return JSONResponse(checks, 503 if "unavailable" in checks.values() else 200)

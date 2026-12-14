@@ -115,14 +115,15 @@ def upload(db, user, name, source, request_id=None):
                         commitment=commitment, signature=c.dsa.sign(signing_key(user.keys), data)))
         state(db, file, "REGISTERING_BLOCKCHAIN")
         with writer_lock:
-            signed = registry.prepare(fid, 1, commitment)
+            signed = registry.prepare(fid, file.version, commitment)
             record = ChainRecord(file_id=fid, contract=registry.address, chain_id=registry.chain_id,
                                  status="SUBMITTING", tx_hash=Web3.to_hex(signed.hash))
             db.add(record)
             db.commit()
             registry.send(signed)
-        record.block_number = registry.receipt(record.tx_hash)
-        if not registry.verify(fid, 1, commitment):
+            # Serialize nonce use through confirmation, even with a lagging RPC mempool.
+            record.block_number = registry.receipt(record.tx_hash)
+        if not registry.verify(fid, file.version, commitment):
             raise c.IntegrityError("Chain commitment mismatch")
         record.status = "CONFIRMED"
         audit(db, user, file, "UPLOAD", "SUCCESS")
@@ -150,8 +151,9 @@ def trusted_manifest(db, file, keys, registry):
     if any(doc.get(key) != value for key, value in expected.items()):
         raise c.IntegrityError("Manifest identity mismatch")
     hashed = c.digest(data)
-    if (hashed != row.commitment or record.chain_id != registry.chain_id or record.contract != registry.address
-            or not registry.verify(file.id, file.version, hashed)):
+    if record.chain_id != registry.chain_id or record.contract != registry.address:
+        raise c.IntegrityError("File belongs to another registry")
+    if hashed != row.commitment or not registry.verify(file.id, file.version, hashed):
         raise c.IntegrityError("Commitment mismatch")
     return doc
 

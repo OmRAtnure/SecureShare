@@ -8,11 +8,17 @@ from dotenv import load_dotenv
 from sqlalchemy.engine import make_url
 
 BACKEND = Path(__file__).resolve().parents[2]
-load_dotenv(BACKEND / ".env", interpolate=False)
 
 
 class ConfigurationError(RuntimeError):
     pass
+
+
+NETWORKS = {"hardhat": 31337, "sepolia": 11155111}
+NETWORK = os.getenv("SECURESHARE_NETWORK", "hardhat")
+if NETWORK not in NETWORKS:
+    raise ConfigurationError("Select hardhat or sepolia")
+load_dotenv(BACKEND / (".env.sepolia" if NETWORK == "sepolia" else ".env"), interpolate=False)
 
 
 def required(name):
@@ -79,10 +85,14 @@ def gateway_url():
     return url.geturl().rstrip("/")
 
 
-def local_rpc():
+def blockchain_rpc():
+    chain_id = NETWORKS[NETWORK]
+    if required("BLOCKCHAIN_CHAIN_ID") != str(chain_id):
+        raise ConfigurationError("Blockchain chain ID does not match selected network")
     url = required("BLOCKCHAIN_RPC_URL")
-    if urlsplit(url).hostname != "127.0.0.1" or urlsplit(url).scheme != "http":
-        raise ConfigurationError("Configure a loopback Hardhat RPC")
-    if required("BLOCKCHAIN_CHAIN_ID") != "31337":
-        raise ConfigurationError("Expected Hardhat chain 31337")
-    return url
+    if NETWORK == "hardhat":
+        if url != "http://127.0.0.1:8545":
+            raise ConfigurationError("Configure the loopback Hardhat RPC")
+    elif not re.fullmatch(r"https://eth-sepolia\.g\.alchemy\.com/v2/[A-Za-z0-9_-]+", url):
+        raise ConfigurationError("Configure the Ethereum Sepolia Alchemy HTTPS RPC")
+    return chain_id, url
