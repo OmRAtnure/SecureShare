@@ -4,7 +4,7 @@ Base URL `http://127.0.0.1:8000`. [Swagger UI](http://127.0.0.1:8000/docs) lists
 
 | Method and path | Result |
 |---|---|
-| GET /health, GET /ready | Liveness and dependency checks. Readiness returns 503 when configuration, the Neon revision or the local registry is unavailable. |
+| GET /health, GET /ready | Liveness and dependency checks. Readiness returns 503 when a required dependency is unavailable. The selected Hardhat or Sepolia registry is reported as `blockchain_registry`. |
 | POST /api/v1/auth/register | JSON fields `username`, `password`. Returns public user identity, 201. |
 | POST /api/v1/auth/login | URL-encoded credentials. Returns `access_token` and `token_type`. |
 | POST /api/v1/auth/logout | Bearer token, empty body. Returns 204 with an empty body after committing revocation. Reusing that token returns 401. |

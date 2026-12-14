@@ -1,5 +1,31 @@
 # SecureShare implementation handoff
 
+## Blockchain deployment preparation, 14 December 2026
+
+**Resume with the [Sepolia runbook](BLOCKCHAIN_DESIGN.md).** The ignored `backend\.env.sepolia` contains placeholders. Enter the dedicated signer, expected public registrar and Alchemy endpoint locally. Run the read-only preflight and review the balance and fee estimate. The operator controls the first broadcast. No Sepolia calls, application deployment, database migration, hosted writes, resets, key regeneration or push were performed during this phase.
+
+| Check | Measured outcome |
+|---|---|
+| Project Python 3.12.16 | 90 passed, 6 skipped, 2 dependency deprecation warnings in 20.36 s. Four Neon tests, one Pinata test and the combined hosted workflow stayed disabled. |
+| Existing Hardhat HTTP registry | Verified chain 31337, bytecode and registrar. The real Web3 upload, receipt, verified download, sharing and revocation workflow passed with mock database and storage. Runs added disposable commitments to the running local chain. |
+| Deployment and contract | 7 passed in 1.85 s including disposable Hardhat deployment and reuse, contract permissions and sequential versions, simulated Sepolia preflight, signed creation, failure and registrar checks. |
+| Backend network and failure tests | Both chain-bound signatures, wrong chain, invalid addresses, missing code, signer mismatch, balance, pending nonce, lost response, reorg, receipt failure, replay, commitment mismatch and cross-network refusal passed. A separate offline profile check selected Sepolia over an inherited Hardhat ID. |
+| Frontend | ESLint passed. Vite built 2,298 modules in 1.09 s. All 4 tests passed. UI unchanged. The existing Local Hardhat heading remains a limitation on Sepolia. |
+
+**Outstanding live checks.** Verify the new CLI with Alchemy, then manually deploy, confirm the actual receipt and registrar and preserve the transaction hash. Later, use an empty isolated Neon database, separate Pinata project and dedicated Filebase bucket to check a disposable upload, both pins, Sepolia read-back, download and profile switching. One worker per exclusive signer remains required. Confirmation waits serialize writes. Uncertain transactions require manual reconciliation. [Test commands](TESTING.md)
+
+### Changed files
+
+| Area | Files |
+|---|---|
+| Profiles and API | `backend/.env.example`, `backend/sepolia.env.example`, `backend/app/core/config.py`, `backend/app/main.py` |
+| Registry and uploads | `backend/app/services/blockchain/registry.py`, `backend/app/services/files.py` |
+| Backend tests | `backend/tests/test_registry.py`, `backend/tests/test_workflows.py` |
+| Deployment and tests | `blockchain/package.json`, `blockchain/scripts/deploy.mjs`, `blockchain/scripts/deployment.mjs`, `blockchain/test/deployment.test.mjs` |
+| Documentation | `README.md`, `docs/API_DOCUMENTATION.md`, `docs/ARCHITECTURE.md`, `docs/BLOCKCHAIN_DESIGN.md`, `docs/TESTING.md`, `docs/IMPLEMENTATION_PROGRESS.md` |
+
+The original loopback guard and fixed 31337 signer, local-only deployment and funding, fixed 45-second receipt wait and local readiness label were the main runtime assumptions. The Hardhat config, suppressed node wrapper, original Solidity test and local profile intentionally retain the local settings. Sepolia uses the same compiled Solidity artifact via ethers. No new Hardhat network plugin, database columns or contract changes were needed.
+
 ## Dashboard navigation, loading states and owner names, 14 December 2026
 
 Dashboard cards now link to their corresponding lists. Shared With Me shows the owner's username and access level. Selecting a filename opens file details with the authorized preview and download actions. My Files and recent uploads retain their direct preview links. Filename search and extension filters remain available. Owner-username search and filtering are future scope.

@@ -1,5 +1,25 @@
 # Tests and measured results
 
+## Registry network selection, 14 December 2026
+
+The backend run below uses the already deployed loopback registry. It appends one disposable commitment on Hardhat. The file workflow uses mock database and storage providers. To run offline only, set `RUN_LOCAL_CHAIN` to `0`. The deployment suite uses a private in-process Hardhat simulation and stubbed Sepolia RPC. No Sepolia credentials are required.
+
+```powershell
+Set-Location E:\BE_final_year_Project
+$env:SECURESHARE_NETWORK = 'hardhat'
+$env:RUN_LIVE = '0'
+$env:RUN_LIVE_DB = '0'
+$env:RUN_LIVE_PINATA = '0'
+$env:RUN_LOCAL_CHAIN = '1'
+npm.cmd --prefix blockchain test
+.\.venv\Scripts\python.exe -m pytest backend/tests -q -rs --tb=no -p no:logging
+npm.cmd --prefix frontend run lint
+npm.cmd --prefix frontend run build
+npm.cmd --prefix frontend test
+```
+
+Python 3.12.16 passed 90 tests with six hosted skips and two dependency warnings in 20.36 seconds. All seven blockchain tests and four frontend tests passed. Lint and build passed. The [implementation record](IMPLEMENTATION_PROGRESS.md) separates local results from outstanding Sepolia checks. Use the [manual runbook](BLOCKCHAIN_DESIGN.md) before any public testnet transaction.
+
 ## Workspace navigation and file ownership
 
 Start Vite on loopback port 5173 for the controlled Edge checks. The browser tests use fixture responses and a temporary loopback receiver for native upload progress. The separate Neon test exercises the real paginated query inside a transaction and rolls back its fixture rows.

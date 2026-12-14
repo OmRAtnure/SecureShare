@@ -4,6 +4,10 @@ BE final-year project implementing authenticated file upload, post-quantum key e
 
 **Replicated storage passed live verification.** Authenticated pin lookups and direct retrieval confirmed both encrypted chunks at both Pinata and Filebase. With either provider's read path deliberately disabled, the remaining provider delivered a verified download. Tests exercised Neon and the local Hardhat registry. A 1,260,000-byte dummy file was encrypted, pinned in two chunks and recovered byte-for-byte by its owner and a permitted recipient. Downloads were denied before sharing and after revocation. Changing either the stored manifest signature or a chunk digest blocked download. [Test results and reproduction commands](docs/TESTING.md)
 
+## Select the blockchain
+
+Hardhat remains the default. [The blockchain runbook](docs/BLOCKCHAIN_DESIGN.md) covers the separate Sepolia profile, read-only preflight, manual deployment, switching networks and recovery. Use a new PowerShell window for each profile. Keep the existing Hardhat node running to preserve local commitments.
+
 ## Run this installation
 
 The workspace is `E:\BE_final_year_Project`. The project has its own Python 3.12 interpreter, npm dependencies, compiled registry and ignored `backend\.env`. Secrets stay on this machine. Start the following in separate PowerShell windows. If a service already responds, use the running instance.
@@ -78,7 +82,7 @@ In **Shared With Me**, select a filename to open its details and choose **Previe
 
 Uploads send multipart field `file` with one idempotency key per selection. Browser progress covers transfer to FastAPI. The backend encrypts, replicates, signs and commits the file. Only `COMPLETED` confirms success. Following an interrupted response, retry the same selection or inspect My Files. Use the file's cleanup preview for partial uploads. Downloads are authenticated binary responses, verified and decrypted by the backend. The browser buffers the returned Blob in memory.
 
-Integrity details show a historical local Hardhat receipt. Verify integrity runs a fresh verification. Replica timestamps record prior checks. New completed uploads require two providers. Fully replicated files can be read when one provider fails. The Activity page reads the user's PostgreSQL audit trail.
+Integrity details show a historical receipt. The current UI heading says Local Hardhat even for Sepolia. Use the recorded chain ID and contract to identify the registry. Verify integrity runs a fresh verification. Replica timestamps record prior checks. New completed uploads require two providers. Fully replicated files can be read when one provider fails. The Activity page reads the user's PostgreSQL audit trail.
 
 ### Frontend checks and manual walkthrough
 
