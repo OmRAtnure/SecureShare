@@ -1,5 +1,20 @@
 # SecureShare implementation handoff
 
+## Hosted application verified, 14 December 2026
+
+**Current status — supervised desktop demo ready.** The operator deployed the [Vercel site](https://secureshare-blush.vercel.app) and [Render API](https://secureshare-09d2.onrender.com/ready). This entry supersedes the deployment and startup instructions in older milestones. The existing registry, Neon database, Pinata and Filebase settings remain in place. The reviewed Git baseline was `64cc5ec`. No source, configuration, contract or deployment changes were made in this testing phase.
+
+| Area | Run `5fab257f` |
+|---|---|
+| Public services | Health, readiness, exact-origin CORS and direct navigation passed. First health 42.459 s, warm 0.273 s. Edge recorded 140 Render fetch/XHR starts and zero local requests. |
+| Hosted workflow | Two accounts, two uploads, two fresh integrity checks and three matching original downloads. Username and Shared By, restricted pages, upgrade, downgrade, revoke and re-share passed. The two login sessions were revoked and replay was denied. |
+| Blockchain and storage | Two [confirmed Sepolia registrations](TESTING_REPORT.md#sepolia-receipts), 701,050 gas and 640,841,722,850 wei. PDF upload 27.959 s, binary 32.640 s. Both signatures, authenticated decryption and all six provider reads matched. |
+| Cleanup | Only the two session files were deleted through the owner UI. Three Pinata 404 and three Filebase PIN_MISSING responses. No active grants or envelopes remained for these files. User accounts, audit history, revocations, tombstones and commitments remain. |
+| Regression | Windows Python 3.12 passed 102 tests with seven opt-in skips and two dependency warnings in 34.26 s. Frontend lint, build and four units passed. Prior Linux and contract results below were retained without rerunning the live suites. |
+| Documentation | [Report and timings](TESTING_REPORT.md), [case register](TEST_CASES.md), [reproduction notes](TESTING.md#hosted-verification-14-december-2026) and [selected Edge screenshots](evidence/hosted-2026-12-14/). |
+
+**Open work.** Address narrow file and CID columns, the static Hardhat label and default phone preview readability in a separate implementation phase. Review sidebar space and action spacing. Confirm touch behavior on hardware. Inspect actual Render CPU, memory, restarts, OOM, cold-start and failure telemetry and provider quotas when authorized monitoring is available. Maintain one signer and review persistent usage and spending controls before unrestricted access. The Linux measurements below apply only to the local simulation. [Full limitations and proposed fixes](TESTING_REPORT.md#defects-and-remediation)
+
 ## Render Free preparation, 14 December 2026
 
 **Ready for a supervised staging deployment.** Follow the [manual Render guide](RENDER.md) after the operator authorizes source publication and deployment. The current repository changes are local. No Render service, frontend deployment, contract deployment, blockchain transaction, schema change, key rotation or storage cleanup was performed during this phase.

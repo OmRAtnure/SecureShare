@@ -1,5 +1,41 @@
 # Tests and measured results
 
+## Hosted verification, 14 December 2026
+
+The [consolidated testing report](TESTING_REPORT.md) and [case register](TEST_CASES.md) cover the full application. Run `5fab257f` used the [public Vercel frontend](https://secureshare-blush.vercel.app) and [Render API](https://secureshare-09d2.onrender.com/ready) with the existing Sepolia contract. The reviewed source was `64cc5ec`. The sections below this entry describe earlier runs in their original environments. Earlier references to hosted accounts include locally served FastAPI with external providers. Only this entry covers the public Vercel and Render combination.
+
+| Hosted result | Evidence |
+|---|---|
+| Connectivity | Initial health 42.459 s, readiness 8.094 s, upload preflight 0.798 s, warm health 0.273 s. All 200. First response may include startup. No lifecycle log available. |
+| Identity | Two registrations and logins succeeded. Invalid password 401, duplicate username 409. Both sign-outs returned 204 and replay returned 401. |
+| PDF | 23,785 bytes. Upload 27.959 s, fresh verification 2.440 s, owner download 2.922 s, restricted first page 7.849 s, upgraded download 3.567 s and deletion 4.294 s. |
+| Binary | 5,251,072 bytes. Upload 32.640 s, fresh verification 4.304 s, download 5.132 s and deletion 6.698 s. |
+| Evidence | [Two successful transactions](TESTING_REPORT.md#sepolia-receipts) at blocks 12337436 and 12337439. [Six provider copies and matching hashes](TESTING_REPORT.md#hosted-cryptographic-and-custody-evidence). All six managed pins confirmed absent after normal deletion. |
+| Edge | Two users, username sharing, watermark, permission changes, revocation, re-sharing, Activity, direct paths and login refresh passed. No localhost requests. See [network observations](TESTING_REPORT.md#hosted-connectivity-and-browser-workflow) and [responsive captures](TESTING_REPORT.md#responsive-review). |
+| Findings | Four failed review criteria V03, V04, V05 and V07 concern filename and CID wrapping, the network label and default phone preview readability. [Proposed fixes](TESTING_REPORT.md#defects-and-remediation) remain open. |
+
+### Reproducing the checks safely
+
+For review without another transaction, compare the two linked receipts, hashes, screenshot contents and [Activity entries](evidence/hosted-2026-12-14/activity-1440.png). The original files are deleted. A new upload generates different evidence and spends testnet funds. The existing local live scripts are not read-only hosted checks.
+
+For a future authorized hosted test, follow H01–H31 in [the case register](TEST_CASES.md). Use two isolated browser sessions and fresh disposable names. Use the [two-page PDF helper](../frontend/tests/preview-checks.mjs) and a random binary of 5 MiB plus 8,192 bytes. Hash inputs first. Measure from each click until the response completes, recording browser downloads after comparison. Check the file IDs against the owner, provider receipts and chain evidence before deleting through the UI. Confirm removal and revoke both sessions. Do not start a second signer or use the development reset. Stop on an ambiguous upload and reconcile its status before any retry.
+
+The latest offline regression used these commands from the repository root. The Hardhat profile selects isolated test settings. No running chain is needed.
+
+```powershell
+$env:SECURESHARE_NETWORK = 'hardhat'
+$env:RUN_LOCAL_CHAIN = '0'
+$env:RUN_LIVE = '0'
+$env:RUN_LIVE_DB = '0'
+$env:RUN_LIVE_PINATA = '0'
+.\.venv\Scripts\python.exe -m pytest backend/tests -q --tb=no -p no:logging
+npm.cmd --prefix frontend run lint
+npm.cmd --prefix frontend run build
+npm.cmd --prefix frontend test
+```
+
+On 14 December the project Python 3.12 run passed 102, skipped seven opt-in cases and produced two upstream warnings in 34.26 s. Lint, production build and all four frontend units passed. [Previous regression counts](TESTING_REPORT.md#regression-history) overlap these tests. SecureShare-Lite is excluded.
+
 ## Render preparation, 14 December 2026
 
 No hosted deployment or new Sepolia transaction was performed. See the [manual rollout guide](RENDER.md).
