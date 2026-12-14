@@ -6,6 +6,8 @@ BE final-year project implementing authenticated file upload, post-quantum key e
 
 ## Select the blockchain
 
+For a supervised Linux demo, use the [Render Free preparation and manual deployment guide](docs/RENDER.md). It covers the packaged ABI, runtime-only secrets, write controls, resource limits and recovery. The existing Sepolia contract is already deployed.
+
 Hardhat remains the default. [The blockchain runbook](docs/BLOCKCHAIN_DESIGN.md) covers the separate Sepolia profile, read-only preflight, manual deployment, switching networks and recovery. Use a new PowerShell window for each profile. Keep the existing Hardhat node running to preserve local commitments.
 
 ## Run this installation

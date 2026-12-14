@@ -84,6 +84,8 @@ A file's saved chain and address must match before any registry verification RPC
 
 ## Upload failures and retries
 
+The hosted profile uses [Render demo safeguards](RENDER.md). Both hosted and local Sepolia writers now check for outstanding registrations in the same Neon database. A PostgreSQL transaction advisory lock protects the final check and insertion of the signed hash. An unresolved `SUBMITTING` record prevents subsequent registrations, including after restart. The signer must also have matching pending and latest nonces. Stop local Sepolia before hosted writes and keep to one active signer process. The checked-in backend ABI is verified against the Hardhat build in the contract test suite.
+
 Run one API process with one worker per dedicated signer. The process lock serializes pending nonce selection through receipt confirmation. No other process should spend from that signer. The contract enforces consecutive versions. The database stores a unique transaction hash and one chain row per file before broadcast. The backend polls that same hash after a lost send reply. It does not sign a replacement. A successful receipt must match hash, sender, destination, depth and canonical block. A successful commitment read-back must also precede `CONFIRMED` and `COMPLETED`.
 
 Use the same `Idempotency-Key` UUID on an HTTP retry. A duplicate returns 409 and the original file ID. A failure after pinning leaves `CLEANUP_PENDING`. A saved `SUBMITTING` hash can still be mined later. Reconcile it on the recorded chain before any new attempt. Never mark a file complete manually or retry an uncertain transaction with a new nonce. There is no background recovery worker. Follow the [replication recovery procedure](REPLICATION.md) for disposable uploads only.

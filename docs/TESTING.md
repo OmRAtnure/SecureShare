@@ -1,5 +1,51 @@
 # Tests and measured results
 
+## Render preparation, 14 December 2026
+
+No hosted deployment or new Sepolia transaction was performed. See the [manual rollout guide](RENDER.md).
+
+| Check | Observation |
+|---|---|
+| Linux dependencies | Ubuntu 26.04.1 x86-64 via WSL 2, CPython 3.12.16. Installed 75 locked packages as binary wheels using uv. A fresh Linux virtual environment then passed the exact Render build command with pip, including `python -m pip check`. The Windows-only marker excluded pywin32. |
+| Linux tests | An isolated copy in Linux temporary storage, excluding environment files, passed 102 tests with seven opt-in skips and two deprecation warnings in 50.04 s. Real cryptography, local PDF and image rendering, ABI parsing, simulated chain responses, middleware and CORS ran. |
+| Windows tests | Project Python 3.12.16 passed 102 with seven skips and two warnings in 83.31 s. Frontend lint, Vite build and four frontend tests passed. The seven blockchain tests passed, including in-process Hardhat deployment, reuse and ABI parity. No external Hardhat node was required. |
+| Hosted configuration | On Windows, supplied existing Sepolia settings in memory with `RENDER=true`. Both health and readiness returned 200, uploads were closed, and two real Neon transactions demonstrated lock contention followed by release on rollback. No provider or chain writes. |
+| Linux live read-only check | In the fresh pip environment, injected the existing Sepolia settings in memory before importing the app in Render mode. Both endpoints returned 200 through FastAPI TestClient. The Neon revision, Filebase RPC, contract and registrar passed. A separate authenticated Pinata listing succeeded. Neither a pending signer nonce nor an outstanding Sepolia submission was present. Recheck at handoff. |
+| Linux server | A separate credential-free Uvicorn service bound `0.0.0.0` with one worker using the supplied test port. Under the limits below, health and allowed CORS preflight returned 200. Readiness correctly returned 503 without credentials. Time to health was 57.90 s, cgroup peak 152 MiB including the probe, CPU 6.102 s. The service was stopped after testing. |
+
+Real Linux imports included pqcrypto 0.3.4, cryptography 51.0.1, psycopg 3.3.9, argon2-cffi 25.1.0, Pillow 13.0.0, pypdfium2 5.15.2 and web3 7.16.0. Mapped system libraries included glibc, libstdc++, libgcc and zlib. The isolated environment used normal distro runtime libraries and wheels. No compilation or Linux system package installation was needed.
+
+### Resource probe
+
+On a user systemd instance with CPU and memory delegation, run from the repository root with a Python 3.12 virtual environment containing the locked dependencies.
+
+```bash
+systemd-run --user --wait --pipe --working-directory="$PWD/backend" \
+  -p MemoryMax=512M -p MemorySwapMax=0 -p CPUQuota=10% \
+  "$PWD/.venv/bin/python" -u scripts/profile_render.py
+```
+
+The cgroup reported `memory.max=536870912` and `cpu.max=10000 100000`. Results below come from the separate offline workload in Linux temporary storage. Peak memory is cumulative across steps in that process, including temporary storage charged to the group. Do not add the rows. CPU time includes child processes. The server startup probe above ran separately.
+
+| Workload | Elapsed s | CPU s | Cumulative peak MiB |
+|---|---:|---:|---:|
+| FastAPI imports and dummy Argon2id hash | 45.796 | 4.576 | 141.7 |
+| Argon2id hash and verification | 8.598 | 0.859 | 143.6 |
+| ML-KEM wrap and recovery, ML-DSA sign and verify | 0.106 | 0.014 | 143.6 |
+| 25 MiB streamed AES-GCM encryption and decryption | 4.598 | 0.454 | 155.2 |
+| 5 MiB through both provider adapters with mocked HTTP | 0.407 | 0.043 | 174.4 |
+| Watermarked PDF preview | 6.516 | 0.663 | 174.4 |
+| Watermarked PNG preview | 8.491 | 0.843 | 174.4 |
+| Eight simultaneous authenticated identity requests, fixture database | 2.598 | 0.253 | 174.4 |
+
+The job used 8.399 CPU seconds in 83.978 s with zero OOM events or swap. These measurements cover one synthetic workload, with 1600 × 1200 source images, real cryptographic operations, JWT verification and subprocess rendering. They exclude provider network latency, concurrent live Neon activity, Render cold-start scheduling, pathological inputs and sustained load. The successful runs establish compatibility in the tested environment only. Verify hosted health, readiness, authenticated access, end-to-end timings and memory under actual Render routing before opening the demo.
+
+### Maximum-size upload and recovery of the Linux test environment
+
+A separate cgroup with the same CPU, memory and zero-swap limits exercised the FastAPI test client with the hosted middleware and temporary opt-in registration and uploads. The existing workflow fixtures replaced Neon, the chain and both stores in memory. Real hashing, signing, encryption, multipart parsing and streamed download ran. A 25 MiB input returned 201 in 6.299 s and produced five 5 MiB chunks and a final 16-byte GCM tag chunk. Download returned 200 with the original SHA-256 in 3.999 s. A 25 MiB plus one byte upload returned 413. This test peaked at **372.2 MiB** including the client, fixture buffers and memory-backed temporary files. The complete job used 7.447 CPU seconds in 74.637 s. No swap or OOM events occurred. The timing excludes real network calls and receipt waits.
+
+During the first dependency install, the Windows system drive filled and Ubuntu reported emergency read-only mode. After space was freed, C: had 22.07 GiB free and Ubuntu's ext4 root mounted read-write. A separate pytest run with temporary files on the Windows mount failed in the capture layer while truncating a temporary output file. All 11 deployment guard tests passed using the same mounted test copy with `TMPDIR=/tmp`. The full isolated Linux run above passed independently. Use Linux-native temporary storage in WSL.
+
 ## Live Sepolia integration, 14 December 2026
 
 This run used the deployed [IntegrityRegistry](https://sepolia.etherscan.io/address/0x1f2902B0582AA68901623842166c09F10C588C97), a loopback FastAPI process, Vite and two isolated headless Microsoft Edge 159.0.4402.55 sessions. The server selected `SECURESHARE_NETWORK=sepolia`. It made no calls to Hardhat. There was no contract deployment or database migration. Timings below are individual observations in seconds from this workstation.

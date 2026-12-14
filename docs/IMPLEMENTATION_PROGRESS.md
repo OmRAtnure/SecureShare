@@ -1,5 +1,31 @@
 # SecureShare implementation handoff
 
+## Render Free preparation, 14 December 2026
+
+**Ready for a supervised staging deployment.** Follow the [manual Render guide](RENDER.md) after the operator authorizes source publication and deployment. The current repository changes are local. No Render service, frontend deployment, contract deployment, blockchain transaction, schema change, key rotation or storage cleanup was performed during this phase.
+
+| Area | Result |
+|---|---|
+| Packaging | Python 3.12.16 native runtime with 75 Linux wheels. A clean pip build and dependency check passed. Windows-only pywin32 marker. A checked-in registry ABI removes the server's Hardhat build dependency. Contract tests check ABI parity. |
+| Linux integration | Read-only checks with the current Sepolia profile passed for health, readiness, authenticated Pinata access, Filebase, Neon and the deployed registry. No outstanding submission or pending nonce at check time. Recheck before rollout. |
+| Hosted profile | Environment-only Sepolia settings, exact CORS origins, one Uvicorn worker, one preview worker, 25 MiB uploads, 5 MiB chunks, 224 MiB preview address-space limit and 30 s child deadline. Ordinary frontend timeout 180 s and transfer timeout 15 minutes. |
+| Safety | Registration and upload default to disabled on Render. Process-local request limits and admission controls bound expensive work. An advisory lock and unresolved hash check coordinate signing across processes using the same Neon database. Real Neon contention and rollback checks passed without writing records. |
+| Tests | Windows and Ubuntu each passed 102 backend tests with seven skipped and two warnings. Seven contract and deployment tests passed. Frontend lint, production build and four unit tests passed. The separate mounted-drive pytest capture issue was resolved with native Linux temporary storage. |
+| Resource checks | Under 512 MiB, no swap and 0.1 CPU, Uvicorn health took 57.90 s with a 152 MiB peak. The offline probe peaked at 174.4 MiB and the maximum-size test at 372.2 MiB. No OOM events. The 25 MiB download matched and 25 MiB plus one byte returned 413. See [measurement scope and timings](TESTING.md#render-preparation-14-december-2026). |
+
+**Outstanding checks.** The dashboard cannot use unpublished commits. Stop any local Sepolia writer before hosted startup. Keep registration and uploads closed for first boot. Verify the assigned host's cold start, memory, ingress, TLS, outbound provider connectivity, readiness and CORS. After confirming exclusive signer ownership, authorize one disposable hosted workflow to verify actual upload duration, receipt handling, preview, download and controlled cleanup. No public enrollment until persistent quotas, throttling and spending controls are addressed. A restart can require operator reconciliation. Retain the existing deployment and secrets.
+
+### Changed files in this phase
+
+| Area | Paths |
+|---|---|
+| Runtime | `backend/requirements.lock`, `backend/app/core/config.py`, `backend/app/core/demo.py`, `backend/app/main.py` |
+| Chain and upload | `backend/app/services/blockchain/IntegrityRegistry.abi.json`, `backend/app/services/blockchain/registry.py`, `backend/app/services/files.py` |
+| Previews | `backend/app/services/preview.py`, `backend/app/services/preview_worker.py` |
+| Tests and measurements | `backend/scripts/profile_render.py`, `backend/tests/test_render.py`, `backend/tests/test_registry.py`, `backend/tests/test_workflows.py`, `blockchain/test/registry.test.mjs` |
+| Frontend timeouts | `frontend/src/services/api.js`, `frontend/src/services/useResource.js` |
+| Documentation | `README.md`, `docs/RENDER.md`, `docs/API_DOCUMENTATION.md`, `docs/BLOCKCHAIN_DESIGN.md`, `docs/TESTING.md`, `docs/IMPLEMENTATION_PROGRESS.md` |
+
 ## Live Sepolia application test, 14 December 2026
 
 **The operator has deployed the registry and configured the isolated Sepolia profile.** This supersedes the preparation checklist below. Preserve the profile and deployment record. No redeployment is needed. See the [live evidence, transaction links, hashes and timings](TESTING.md#live-sepolia-integration-14-december-2026).

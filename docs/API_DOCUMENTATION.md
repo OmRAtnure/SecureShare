@@ -1,5 +1,7 @@
 # API guide
 
+The [Render demo profile](RENDER.md) restricts cross-origin browser requests to configured origins. It returns 403 for disabled registration or upload, and 429 with `Retry-After` when demo capacity or a rate limit is reached. Local Vite proxy requests do not require a CORS origin entry.
+
 Base URL `http://127.0.0.1:8000`. [Swagger UI](http://127.0.0.1:8000/docs) lists request and response schemas. Usernames are case-insensitive, 3–64 characters. Passwords are 12–128 characters. Login uses OAuth2 form fields `username` and `password`. Other `/api/v1` endpoints require a bearer JWT, except registration. The authenticated subject supplies the acting identity.
 
 | Method and path | Result |
