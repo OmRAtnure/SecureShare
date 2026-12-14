@@ -1,12 +1,19 @@
 import json
+import logging
 import re
 from time import monotonic, sleep
 
+from eth_keys.constants import SECPK1_N
 from requests.exceptions import RequestException
 from web3 import Web3
 from web3.exceptions import TransactionIndexingInProgress, TransactionNotFound, Web3RPCError
 
 from app.core.config import BACKEND, ConfigurationError, blockchain_rpc, required
+
+# These libraries include the endpoint (and therefore the Alchemy key) in debug output.
+for logger in ("web3.providers.HTTPProvider", "web3._utils.http_session_manager.HTTPSessionManager",
+               "urllib3.connectionpool"):
+    logging.getLogger(logger).setLevel(logging.WARNING)
 
 
 class ChainError(RuntimeError):
@@ -28,10 +35,10 @@ class Registry:
         self.web = Web3(Web3.HTTPProvider(url, request_kwargs={"timeout": 10, "allow_redirects": False},
                                           exception_retry_configuration=None))
         self.address = address_setting("BLOCKCHAIN_CONTRACT_ADDRESS")
-        try:
-            self.signer = self.web.eth.account.from_key(required("BLOCKCHAIN_PRIVATE_KEY"))
-        except (ValueError, OverflowError):
-            raise ConfigurationError("Invalid blockchain signer") from None
+        key = required("BLOCKCHAIN_PRIVATE_KEY")
+        if not re.fullmatch(r"(?:0x)?[0-9a-fA-F]{64}", key) or not 0 < int(key, 16) < SECPK1_N:
+            raise ConfigurationError("Invalid blockchain signer")
+        self.signer = self.web.eth.account.from_key(key)
         if self.chain_id == 11155111:
             if self.signer.address != address_setting("BLOCKCHAIN_REGISTRAR_ADDRESS"):
                 raise ConfigurationError("Unexpected Sepolia registrar")
@@ -60,6 +67,10 @@ class Registry:
         fn = self.contract.functions.register(file_id.bytes, version, bytes.fromhex(commitment))
         tx = fn.build_transaction({"from": self.signer.address, "chainId": self.chain_id,
                                    "nonce": self.web.eth.get_transaction_count(self.signer.address, "pending")})
+        if self.chain_id == 11155111:
+            max_cost = tx["gas"] * (tx.get("maxFeePerGas") or tx["gasPrice"])
+            if self.web.eth.get_balance(self.signer.address, "pending") < max_cost:
+                raise ChainError("Insufficient Sepolia signer balance")
         return self.signer.sign_transaction(tx)
 
     def send(self, signed):

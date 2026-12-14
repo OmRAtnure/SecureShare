@@ -3,6 +3,7 @@ import base64
 import os
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError
 
 from app.crypto import primitives as c
+from app.core.config import NETWORK
 from app.database.session import session
 from app.main import app
 from app.models.tables import Audit, ChainRecord, Chunk, Envelope, File, Manifest, Permission, User
@@ -297,20 +299,50 @@ def test_unavailable_preview_preserves_original(harness, name, content, status):
     assert client.get(base + "/download", headers=owner).content == content
 
 
-def test_mocked_unconfirmed_transaction(harness, monkeypatch):
+def test_record_network_isolation(harness, monkeypatch):
+    client, db, _, chain = harness
+    _, owner = account(client)
+    result = client.post("/api/v1/files/upload", files={"file": ("x", b"test")}, headers=owner)
+    assert result.status_code == 201
+    record = db.one(ChainRecord)
+    original = (record.chain_id, record.contract, record.tx_hash, record.block_number)
+    verify = Mock(return_value=True)
+    monkeypatch.setattr(chain, "verify", verify)
+    monkeypatch.setattr(chain, "chain_id", 11155111)
+    path = "/api/v1/files/" + result.json()["id"]
+    assert client.get(path + "/download", headers=owner).status_code == 409
+    verify.assert_not_called()
+    assert (record.chain_id, record.contract, record.tx_hash, record.block_number) == original
+    result = client.post("/api/v1/files/upload", files={"file": ("y", b"test")}, headers=owner)
+    assert result.status_code == 201
+    assert client.get("/api/v1/files/" + result.json()["id"] + "/integrity", headers=owner).json()["chain_id"] == 11155111
+
+
+@pytest.mark.parametrize("failure", ["timeout", "revert", "readback"])
+def test_mocked_unconfirmed_transaction(harness, monkeypatch, failure):
     client, db, _, chain = harness
     _, owner = account(client)
 
-    def timeout(tx_hash):
-        raise TimeoutError()
-
-    monkeypatch.setattr(chain, "receipt", timeout)
-    r = client.post("/api/v1/files/upload", files={"file": ("x", b"test")}, headers=owner)
+    if failure == "readback":
+        monkeypatch.setattr(chain, "verify", lambda *args: False)
+    else:
+        error = TimeoutError() if failure == "timeout" else RuntimeError("reverted")
+        monkeypatch.setattr(chain, "receipt", Mock(side_effect=error))
+    send = Mock(wraps=chain.send)
+    monkeypatch.setattr(chain, "send", send)
+    headers = {**owner, "Idempotency-Key": str(uuid4())}
+    def attempt():
+        return client.post("/api/v1/files/upload", files={"file": ("x", b"test")}, headers=headers)
+    r = attempt()
     assert r.status_code == 503 and db.one(ChainRecord).status == "SUBMITTING"
+    assert attempt().status_code == 409
+    send.assert_called_once()
+    assert db.one(File).status == "CLEANUP_PENDING"
     assert "COMPLETED" not in db.states
 
 
 @pytest.mark.chain
+@pytest.mark.skipif(NETWORK != "hardhat", reason="local test must never broadcast to Sepolia")
 @pytest.mark.skipif(os.getenv("RUN_LOCAL_CHAIN") != "1", reason="set RUN_LOCAL_CHAIN=1 for live local RPC")
 def test_http_workflow_with_real_web3_and_mocked_neon_pinata(harness, monkeypatch):
     client, db, _, _ = harness
@@ -321,6 +353,7 @@ def test_http_workflow_with_real_web3_and_mocked_neon_pinata(harness, monkeypatc
 
 
 @pytest.mark.live
+@pytest.mark.skipif(NETWORK != "hardhat", reason="local test must never broadcast to Sepolia")
 @pytest.mark.skipif(os.getenv("RUN_LIVE") != "1", reason="set RUN_LIVE=1 with disposable Neon and Pinata credentials")
 def test_live_neon_pinata_and_hardhat(monkeypatch):
     from alembic import command

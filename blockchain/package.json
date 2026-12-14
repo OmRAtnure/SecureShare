@@ -7,7 +7,9 @@
     "compile": "hardhat compile",
     "node": "node scripts/node.mjs",
     "deploy": "node scripts/deploy.mjs",
-    "test": "hardhat compile && node --test test/registry.test.mjs"
+    "check:sepolia": "node scripts/deploy.mjs --check-sepolia",
+    "deploy:sepolia": "node scripts/deploy.mjs --deploy-sepolia",
+    "test": "hardhat compile && node --test test/registry.test.mjs test/deployment.test.mjs"
   },
   "devDependencies": {"hardhat": "^3.1.0", "ethers": "^6.15.0", "solc": "0.8.28"}
 }

@@ -18,7 +18,12 @@ NETWORKS = {"hardhat": 31337, "sepolia": 11155111}
 NETWORK = os.getenv("SECURESHARE_NETWORK", "hardhat")
 if NETWORK not in NETWORKS:
     raise ConfigurationError("Select hardhat or sepolia")
-load_dotenv(BACKEND / (".env.sepolia" if NETWORK == "sepolia" else ".env"), interpolate=False)
+if NETWORK == "sepolia":
+    # The full profile includes blank application settings so a blockchain-only
+    # setup cannot accidentally inherit local storage and database credentials.
+    load_dotenv(BACKEND / ".env.sepolia", interpolate=False, override=True)
+else:
+    load_dotenv(BACKEND / ".env", interpolate=False)
 
 
 def required(name):
