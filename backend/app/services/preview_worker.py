@@ -27,7 +27,7 @@ class PageUnavailable(ValueError):
 
 
 def restrict_memory():
-    cap = 384 * 1024 * 1024
+    cap = int(os.getenv("PREVIEW_MEMORY_MB", "384")) * 1024 * 1024
     if os.name == "nt":
         import win32api
         import win32job

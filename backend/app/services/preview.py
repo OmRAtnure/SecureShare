@@ -9,11 +9,14 @@ from threading import BoundedSemaphore
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse, Response
 
+from app.core.config import ON_RENDER, number
 from app.services import files
 from app.services.preview_worker import MAX_BYTES, MAX_TEXT
 
 WORKER = Path(__file__).with_name("preview_worker.py").resolve()
-SLOTS = BoundedSemaphore(2)
+SLOTS = BoundedSemaphore(number("PREVIEW_WORKERS", 1 if ON_RENDER else 2, 1 if ON_RENDER else 4))
+MEMORY_MB = number("PREVIEW_MEMORY_MB", 224 if ON_RENDER else 384, 224 if ON_RENDER else 512)
+TIMEOUT = number("PREVIEW_TIMEOUT_SECONDS", 30 if ON_RENDER else 12, 60)
 FORMATS = {"pdf", "jpg", "jpeg", "png", "webp", "txt", "csv"}
 HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 
@@ -25,8 +28,9 @@ def render(plain, kind, page, viewer):
         try:
             result = subprocess.run([sys.executable, "-I", "-B", str(WORKER), kind, str(page), viewer],
                                     stdin=plain, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                    cwd=scratch, env={**env, "TEMP": scratch, "TMP": scratch},
-                                    timeout=12, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                                    cwd=scratch, env={**env, "TEMP": scratch, "TMP": scratch, "TMPDIR": scratch,
+                                                      "PREVIEW_MEMORY_MB": str(MEMORY_MB)},
+                                    timeout=TIMEOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except subprocess.TimeoutExpired:
             raise HTTPException(422, "Preview rendering timed out", headers=HEADERS) from None
     if result.returncode == 11:

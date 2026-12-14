@@ -83,7 +83,7 @@ def test_chain_bound_signature_and_pending_nonce(settings, monkeypatch, network,
     signed = r.prepare(uuid4(), 1, "77" * 32)
     assert (signed.v - 35) // 2 == chain
     assert Account.recover_transaction(signed.raw_transaction) == settings.address
-    eth.get_transaction_count.assert_called_once_with(settings.address, "pending")
+    assert eth.get_transaction_count.call_args_list[0].args == (settings.address, "pending")
     r.contract.functions.latest.return_value.call.return_value = 1
     with pytest.raises(ChainError):
         r.prepare(uuid4(), 1, "88" * 32)
@@ -103,6 +103,13 @@ def remote(settings):
         "transactionHash": TX, "status": 1, "to": r.address, "from": settings.address,
         "blockNumber": 20, "blockHash": b"canonical"})
     return r
+
+
+def test_sepolia_pending_signer(remote):
+    remote.web.eth.get_transaction_count.side_effect = [9, 8]
+    with pytest.raises(ChainError, match="pending"):
+        remote.prepare(uuid4(), 1, "77" * 32)
+    remote.web.eth.send_raw_transaction.assert_not_called()
 
 
 def test_sepolia_insufficient_balance(remote):

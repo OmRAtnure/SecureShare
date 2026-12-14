@@ -16,9 +16,13 @@ class ConfigurationError(RuntimeError):
 
 NETWORKS = {"hardhat": 31337, "sepolia": 11155111}
 NETWORK = os.getenv("SECURESHARE_NETWORK", "hardhat")
+ON_RENDER = os.getenv("RENDER") == "true"
 if NETWORK not in NETWORKS:
     raise ConfigurationError("Select hardhat or sepolia")
-if NETWORK == "sepolia":
+if ON_RENDER:
+    if NETWORK != "sepolia":
+        raise ConfigurationError("Render requires SECURESHARE_NETWORK=sepolia")
+elif NETWORK == "sepolia":
     # The full profile includes blank application settings so a blockchain-only
     # setup cannot accidentally inherit local storage and database credentials.
     load_dotenv(BACKEND / ".env.sepolia", interpolate=False, override=True)
@@ -75,8 +79,26 @@ def number(name, default, maximum):
 
 
 def sizes():
-    return (number("MAX_UPLOAD_SIZE_MB", 100, 1024) * 1048576,
-            number("CHUNK_SIZE_MB", 5, 64) * 1048576)
+    return (number("MAX_UPLOAD_SIZE_MB", 25 if ON_RENDER else 100, 25 if ON_RENDER else 1024) * 1048576,
+            number("CHUNK_SIZE_MB", 5, 5 if ON_RENDER else 64) * 1048576)
+
+
+def frontend_origins():
+    origins = []
+    for value in os.getenv("FRONTEND_ORIGINS", "").split(","):
+        origin = value.strip()
+        if not origin:
+            continue
+        try:
+            url = urlsplit(origin)
+            if (not re.fullmatch(r"https?://[A-Za-z0-9.-]+(?::[0-9]+)?", origin)
+                    or not url.hostname or url.port == 0
+                    or (url.scheme == "http" and url.hostname not in ("localhost", "127.0.0.1"))):
+                raise ValueError
+        except ValueError:
+            raise ConfigurationError("Expected explicit HTTPS or loopback frontend origins") from None
+        origins.append(origin)
+    return origins
 
 
 def gateway_url():

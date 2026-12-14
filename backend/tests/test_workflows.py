@@ -37,6 +37,8 @@ class Rows:
         return self.one(model, id=key)
 
     def scalar(self, stmt):
+        if str(stmt) == "SELECT pg_try_advisory_xact_lock(79462104)":
+            return True
         # Only the access() primary key query goes through this path.
         params = stmt.compile().params
         assert stmt.column_descriptions[0]["entity"] is File and len(params) == 1
@@ -316,6 +318,23 @@ def test_record_network_isolation(harness, monkeypatch):
     result = client.post("/api/v1/files/upload", files={"file": ("y", b"test")}, headers=owner)
     assert result.status_code == 201
     assert client.get("/api/v1/files/" + result.json()["id"] + "/integrity", headers=owner).json()["chain_id"] == 11155111
+
+
+def test_sepolia_restart_preserves_uncertain_hash_and_blocks_new_writes(harness, monkeypatch):
+    client, db, pins, chain = harness
+    _, owner = account(client)
+    monkeypatch.setattr(chain, "chain_id", 11155111)
+    monkeypatch.setattr(chain, "receipt", Mock(side_effect=TimeoutError()))
+    def attempt():
+        return client.post("/api/v1/files/upload", files={"file": ("x", b"pending")}, headers=owner)
+    assert attempt().status_code == 503
+    original = db.one(ChainRecord).tx_hash
+    new_process = SimulatedRegistry()
+    new_process.chain_id = 11155111
+    monkeypatch.setattr(files, "Registry", lambda: new_process)
+    assert attempt().status_code == 503
+    assert not new_process.commitments and len(pins.data) == 1
+    assert [r.tx_hash for r in db.rows if isinstance(r, ChainRecord)] == [original]
 
 
 @pytest.mark.parametrize("failure", ["timeout", "revert", "readback"])

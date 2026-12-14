@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { allPages, request } from './api'
 
-export function useResource(path, paged = false, timeout = 30000) {
+export function useResource(path, paged = false, timeout) {
   const [version, setVersion] = useState(0)
   const reload = useCallback(() => setVersion(v => v + 1), [])
   const [result, setResult] = useState(null)

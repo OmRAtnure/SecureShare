@@ -8,14 +8,14 @@ from uuid import uuid4, uuid5
 
 import httpx
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError as DBConflict
 from web3 import Web3
 
 from app.core.config import sizes
 from app.crypto import primitives as c
 from app.models.tables import Audit, ChainRecord, Chunk, Envelope, File, Manifest, Permission, User
-from app.services.blockchain.registry import Registry
+from app.services.blockchain.registry import ChainError, Registry
 from app.services.security.keys import make_envelope, recover, signing_key
 from app.services.storage import replication
 from app.services.storage.transport import StorageError
@@ -76,6 +76,17 @@ def store_chunks(db, storage, file, encrypted, chunk_size):
     return chunks
 
 
+def check_writer(db, registry, *, reserve=False):
+    if registry.chain_id != 11155111:
+        return
+    # Serialize the pending-row check and insertion across old/new processes.
+    # The committed SUBMITTING row then fences the RPC call, including after a crash.
+    if reserve and not db.scalar(text("SELECT pg_try_advisory_xact_lock(79462104)")):
+        raise ChainError("Another registration is being prepared")
+    if one(db, ChainRecord, chain_id=registry.chain_id, status="SUBMITTING") is not None:
+        raise ChainError("Reconcile outstanding Sepolia registration")
+
+
 def upload(db, user, name, source, request_id=None):
     limit, chunk_size = sizes()
     fid = uuid5(user.id, str(request_id)) if request_id else uuid4()
@@ -100,6 +111,7 @@ def upload(db, user, name, source, request_id=None):
             with httpx.Client(timeout=httpx.Timeout(45, connect=8)) as client:
                 registry = Registry()
                 registry.check()
+                check_writer(db, registry)
                 failure = "CLEANUP_PENDING"
                 chunks = store_chunks(db, client, file, encrypted, chunk_size)
         state(db, file, "SIGNING_MANIFEST")
@@ -115,6 +127,7 @@ def upload(db, user, name, source, request_id=None):
                         commitment=commitment, signature=c.dsa.sign(signing_key(user.keys), data)))
         state(db, file, "REGISTERING_BLOCKCHAIN")
         with writer_lock:
+            check_writer(db, registry, reserve=True)
             signed = registry.prepare(fid, file.version, commitment)
             record = ChainRecord(file_id=fid, contract=registry.address, chain_id=registry.chain_id,
                                  status="SUBMITTING", tx_hash=Web3.to_hex(signed.hash))

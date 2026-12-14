@@ -1,6 +1,7 @@
 import axios from 'axios'
 
-const http = axios.create({ baseURL: import.meta.env?.VITE_API_BASE_URL || '/api/v1', timeout: 30000 })
+// Leave room for the free API instance to wake up before serving the first request.
+const http = axios.create({ baseURL: import.meta.env?.VITE_API_BASE_URL || '/api/v1', timeout: 120000 })
 export const transferTimeout = 15 * 60 * 1000
 let token = ''
 let lifetime = new AbortController()

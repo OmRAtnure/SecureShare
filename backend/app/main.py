@@ -1,11 +1,13 @@
 import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.api.v1.routes import router
-from app.core.config import custody_key, jwt_key, sizes
+from app.core.config import ON_RENDER, custody_key, frontend_origins, jwt_key, sizes
+from app.core.demo import DemoLimits
 from app.database.session import engine
 from app.services.blockchain.registry import Registry
 from app.services.storage.pinata import Pinata
@@ -53,6 +55,13 @@ class RequestBoundary:
 
 
 app.add_middleware(RequestBoundary)
+if ON_RENDER:
+    app.add_middleware(DemoLimits)
+if origins := frontend_origins():
+    app.add_middleware(CORSMiddleware, allow_origins=origins,
+                       allow_methods=["GET", "POST", "PATCH", "DELETE"],
+                       allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
+                       expose_headers=["Content-Disposition"])
 
 
 @app.exception_handler(RequestValidationError)
@@ -61,7 +70,7 @@ async def invalid_request(request, exc):
 
 
 @app.get("/health")
-def health():
+async def health():
     return {"status": "alive"}
 
 

@@ -64,8 +64,10 @@ class Registry:
         if self.contract.functions.latest(file_id.bytes).call() + 1 != version:
             raise ChainError("Unexpected commitment version")
         fn = self.contract.functions.register(file_id.bytes, version, bytes.fromhex(commitment))
-        tx = fn.build_transaction({"from": self.signer.address, "chainId": self.chain_id,
-                                   "nonce": self.web.eth.get_transaction_count(self.signer.address, "pending")})
+        nonce = self.web.eth.get_transaction_count(self.signer.address, "pending")
+        if self.chain_id == 11155111 and nonce != self.web.eth.get_transaction_count(self.signer.address, "latest"):
+            raise ChainError("Sepolia signer already has a pending transaction")
+        tx = fn.build_transaction({"from": self.signer.address, "chainId": self.chain_id, "nonce": nonce})
         if self.chain_id == 11155111:
             max_cost = tx["gas"] * (tx.get("maxFeePerGas") or tx["gasPrice"])
             if self.web.eth.get_balance(self.signer.address, "pending") < max_cost:
