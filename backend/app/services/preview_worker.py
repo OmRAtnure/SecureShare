@@ -158,17 +158,26 @@ def document_image(data, kind, number):
 def encode(page, viewer):
     from PIL import Image, ImageDraw
     # A fresh canvas drops source metadata and separates original image bytes from previews.
-    width = max(page.width + 16, 940 if viewer else 32)
-    canvas = Image.new("RGB", (width, page.height + (56 if viewer else 16)), "#eff3ef")
+    width = max(page.width + 16, 480 if viewer else 32)
+    footer = 0
+    if viewer:
+        timestamp = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
+        # Scale with the raster so a fit-width phone still shows a readable signature.
+        unit = width // 25
+        lines = [viewer[i:i + 32] for i in range(0, len(viewer), 32)] + [timestamp]
+        footer = (len(lines) * 3 + 1) * unit // 2
+    canvas = Image.new("RGB", (width, page.height + 16 + footer), "#eff3ef")
     canvas.paste(page, ((width - page.width) // 2, 8))
     if viewer:
-        stamp = "SecureShare | " + viewer + " | " + datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
         draw = ImageDraw.Draw(canvas, "RGBA")
-        face = font(13)
+        stamp = "SecureShare | " + viewer + " | " + timestamp
+        face = font(max(7, min(width // 40, int(width * 1.45 / len(stamp)))))
         for y in (page.height // 3, 2 * page.height // 3):
-            draw.rectangle((0, y, width, y + 21), fill=(255, 255, 255, 150))
-            draw.text((12, y + 3), stamp, font=face, fill=(35, 67, 49, 210))
-        draw.text((12, page.height + 19), stamp, font=face, fill="#214d38")
+            draw.text((width // 2, y + 8), stamp, anchor="mm", font=face,
+                      fill=(35, 67, 49, 105), stroke_width=1, stroke_fill=(255, 255, 255, 95))
+        for i, line in enumerate(lines):
+            draw.text((width // 2, page.height + 16 + unit + i * 3 * unit // 2),
+                      line, anchor="mm", font=font(unit), fill="#214d38")
     output = io.BytesIO()
     canvas.save(output, "PNG")
     return output.getvalue()

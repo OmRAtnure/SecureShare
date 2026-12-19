@@ -23,7 +23,7 @@ Base URL `http://127.0.0.1:8000`. [Swagger UI](http://127.0.0.1:8000/docs) lists
 | DELETE /api/v1/files/{id}/share/{recipient_id} | Owner revokes access and removes the envelope, 204. |
 | POST /api/v1/files/{id}/verify | Runs the download verification pipeline and discards the verified plaintext. |
 | GET /api/v1/files/{id}/integrity | Stored commitment, receipt metadata and last verification outcome. |
-| GET /api/v1/audit | Current user's actions and outcomes. Optional `limit` and `offset`. |
+| GET /api/v1/audit | Current user's actions and outcomes. Optional `limit` and `offset`. Alongside `file_id`, nullable `file_name` contains the current name for owned records or completed files with an active grant. It is null for non-file events, inaccessible files and revoked shares. |
 
 Upload, list and detail responses include `owner_username` in each `FileView`. This public display name comes from the existing user identified by `owner_id`. The list query joins the owner username once per page. Clients use the UUID for identity and the existing `effective_permission` for displaying actions. FastAPI independently authorizes each request. This response addition requires no database migration.
 

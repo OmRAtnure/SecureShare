@@ -75,6 +75,7 @@ class PermissionView(View):
 
 class AuditView(View):
     file_id: UUID | None
+    file_name: str | None = None
     action: str
     outcome: str
     created_at: datetime

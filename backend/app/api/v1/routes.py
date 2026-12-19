@@ -265,5 +265,14 @@ def revoke(file_id: UUID, recipient_id: UUID, db: DB, user: Actor):
 
 @router.get("/audit", response_model=list[AuditView])
 def audit_log(db: DB, user: Actor, limit: PageSize = 50, offset: Offset = 0):
-    return db.scalars(select(Audit).where(Audit.actor_id == user.id).order_by(
-        Audit.created_at.desc(), Audit.id).offset(offset).limit(limit)).all()
+    # Keep the event even when the actor can no longer see the file.
+    shared = select(Permission.id).where(
+        Permission.file_id == File.id, Permission.recipient_id == user.id,
+        Permission.active.is_(True)).exists()
+    visible = or_(File.owner_id == user.id, and_(File.status == "COMPLETED", shared))
+    return db.execute(
+        select(Audit.file_id, Audit.action, Audit.outcome, Audit.created_at, File.name.label("file_name"))
+        .outerjoin(File, and_(File.id == Audit.file_id, visible))
+        .where(Audit.actor_id == user.id)
+        .order_by(Audit.created_at.desc(), Audit.id).offset(offset).limit(limit)
+    ).mappings().all()
