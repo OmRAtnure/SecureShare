@@ -1,5 +1,36 @@
 # Tests and measured results
 
+## Responsive workspace · 19 December 2026
+
+Run from the repository root with the project dependencies, Microsoft Edge and the project Python 3.12 environment. Leave live-test switches unset. Use the default relative API base in the frontend for intercepted tests.
+
+```powershell
+npm.cmd --prefix frontend run lint
+npm.cmd --prefix frontend run build
+npm.cmd --prefix frontend test
+.\.venv\Scripts\python.exe -m pytest backend/tests -q --tb=short -p no:logging
+npm.cmd --prefix frontend run dev
+```
+
+With Vite listening on 127.0.0.1 port 5173, run the following in another terminal. The measured runs used Vite's programmatic server on the same port. These tests intercept API calls and use an ephemeral loopback receiver for real browser upload events. No external service is required.
+
+```powershell
+node --test frontend/tests/ui-states.mjs
+node --test frontend/tests/responsive.mjs
+```
+
+The responsive suite creates an example PDF with Edge, renders it with the Python pixel watermark worker, and simulates slow metadata, a failed page, retry, a revoked grant and delayed server confirmation. Set `CAPTURE_UI=1` only to refresh the [dated screenshots](evidence/responsive-2026-12-19/README.md). Normal execution leaves evidence untouched. Viewports are 844 CSS pixels tall. Phone widths also test a 390 px high dialog with focus in the username field. This models a reduced viewport, without a physical keyboard or native device browser.
+
+| Check | Measured local result |
+| --- | --- |
+| ESLint, production build, Node unit tests | Lint clean, Vite build passed, 4/4 tests passed |
+| Existing Edge state regressions | 8/8 passed, including stale sessions, failed requests, duplicate operations and 202 cleanup retry |
+| Responsive Edge | 8/8 workflows, 150 layout assertions, 29 PNGs |
+| Python 3.12.16 | 104 passed, seven opt-in skips and two deprecation warnings. The two warnings concern websockets legacy imports and Starlette TestClient. |
+| Two-account Edge scripts | Binary recovery (5,243,904 bytes) and PDF recovery (23,785 bytes) passed, including content hashes, original download denials, permission changes, revocation, re-share, deletion, audit redaction and token replay rejection |
+
+The two-account runs used the existing `live-browser.mjs` workflows with and without `--previews` in a temporary local harness. FastAPI used an isolated PostgreSQL 17 cluster, temporary keys, two independent in-memory stores and the simulated registry from `test_workflows.py`. The inspection helper read only that cluster. The scripts exercised actual backend encryption, grants, envelope records, rendering, download and cleanup. The normal live npm scripts target configured infrastructure and create persistent records. They do not automatically reproduce this isolation. No production settings were changed. No live Sepolia, hosted write, concurrency or resource test was run.
+
 ## Hosted verification, 14 December 2026
 
 The [consolidated testing report](TESTING_REPORT.md) and [case register](TEST_CASES.md) cover the full application. Run `5fab257f` used the [public Vercel frontend](https://secureshare-blush.vercel.app) and [Render API](https://secureshare-09d2.onrender.com/ready) with the existing Sepolia contract. The reviewed source was `64cc5ec`. The sections below this entry describe earlier runs in their original environments. Earlier references to hosted accounts include locally served FastAPI with external providers. Only this entry covers the public Vercel and Render combination.

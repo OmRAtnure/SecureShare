@@ -1,5 +1,22 @@
 # SecureShare test-case register
 
+## Local responsive cases · 19 December 2026
+
+[Edge fixtures](../frontend/tests/responsive.mjs) · [Gallery](evidence/responsive-2026-12-19/README.md) · [Execution details](TESTING.md)
+
+| ID | Test and expected result | Observed local result | Status |
+| --- | --- | --- | --- |
+| R01 · V01/V03/V06 | Navigate at all eight widths, inspect dashboard and both lists with a long name and 64-character owner | 150 sampled layouts fit. Drawer closes on selection. Two-line mobile names expand, Shared By remains present, Preview column remains owner-only | Pass |
+| R02 · V02 | Validate lookup, confirm match and default, change then revoke, check deletion actions | Invalid input rejected, View Only default, confirmation required, separate controls. Focused form fit four short viewports | Pass |
+| R03 · V04 | Inspect replica groups, recorded error and complete CID | Both providers per chunk, full CID expanded and clipboard matched | Pass |
+| R04 · V05 | Supply 11155111, 31337 and unknown chain IDs | Correct three headings, valid Sepolia explorer target, unknown chain has no link | Pass |
+| R05 · V07 | Hold metadata, reject first raster, retry, jump pages, zoom, fit and revoke | Frame retained, retry succeeded, scrolling stayed inside viewer, raster removed on revalidation. Whole-page small text on a physical phone still needs review | Functional pass, device review open |
+| R06 | Hold the upload response after transfer, try duplicate actions, simulate partial failure and retry cleanup | Selected file and 100% transfer retained, single request, recorded file opened and 202 cleanup retried successfully | Pass |
+| R07 | Filter readable activity, copy fallback ID and check audit scope after revocation | Clipboard matched. Revoked actor's history retained events without names. Owner saw deleted file name | Pass |
+| R08 | Compare owner and recipient recovery, preview, permissions, deletion and logout in two Edge sessions | Both local FastAPI workflows passed. View Only original denied with 403, revoked file unavailable with 404 | Pass |
+
+## Historical register · 7–14 December 2026
+
 **Full application · 7–14 December 2026** · [Report](TESTING_REPORT.md) · [Test commands](TESTING.md) · [Dated revisions and runs](TESTING_REPORT.md#regression-history)
 
 Each row is an acceptance scenario. Several automated checks may support one row and one execution can supply evidence for multiple rows. The rows are not a count of unique automated tests. SecureShare-Lite is excluded. Dates below are in December 2026. Historical checkpoints identify the evidence available at that stage. The latest source reference is `64cc5ec`.

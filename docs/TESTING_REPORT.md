@@ -1,5 +1,21 @@
 # SecureShare testing report
 
+## Local responsive retest · 19 December 2026
+
+This retest covers the working tree following `84b6dd3`. The hosted report below remains a record of the 14 December deployment. The [before and after gallery](evidence/responsive-2026-12-19/README.md) compares hosted captures with controlled local Edge fixtures. [Test setup and regression results](TESTING.md) describe the separate two-account checks.
+
+| Width in CSS pixels | Layout checks passed | Observed behavior |
+| --- | ---: | --- |
+| 320, 360, 390, 430 | 20 each | Drawer, stacked rows, full-screen dialogs, form visible with reduced height |
+| 768 | 19 | Drawer, stacked rows, centered access dialog |
+| 1024, 1366, 1440 | 17 each | Desktop sidebar, tables, shared owner and permission columns |
+
+All 150 sampled states passed root and dialog width, horizontal control bounds and pairwise control overlap checks. The initial run found a mobile filename link extending into the actions button. Reserving space outside the link removed the overlap. The retest also checked long names, full CID inspection and copying, confirmation controls, preview retry, internal zoom scrolling, focus revalidation after revocation, and retained 100% file transfer progress. Synthetic delays represent test inputs and have no bearing on production latency.
+
+**Defect status.** V03 and V04 passed locally for owned, recent, shared and replica layouts. V05 passed for Sepolia (11155111), Hardhat (31337) and a neutral unknown chain, including transaction link checks. Navigation now collapses below 1024 px and delete controls have separate targets. V07 improved with a readable footer, page selection and zoom, but small source text on a whole page can still require zoom. Physical handset readability remains open. All deployment findings remain unverified on the hosted site until release. Cold-start attribution, quotas, capacity and live resource usage are unchanged.
+
+## Historical hosted report · 14 December 2026
+
 **14 December 2026 · Full application · Hosted run 5fab257f**
 
 **Verdict — ready for a supervised desktop demonstration on Sepolia.** Both hosted files survived encryption, replication, on-chain registration, fresh verification and byte-for-byte recovery by SHA-256. The restricted user obtained watermarked pages and could download the original only after permission was granted. Both application deletions and JWT revocations were independently confirmed. The deployment still has a misleading network label and severe narrow-screen table wrapping. Evidence for unrestricted public use, sustained capacity and provider quotas is incomplete.

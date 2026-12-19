@@ -1,5 +1,17 @@
 # SecureShare implementation handoff
 
+## Responsive workspace · 19 December 2026
+
+The starting tree was clean at `84b6dd3`. Existing dashboard totals, routes, filename filters, permissions and owner usernames were retained. The [responsive review](evidence/responsive-2026-12-19/README.md) pairs 29 new local Edge screenshots with the 14 December hosted evidence.
+
+- DashboardLayout, Navbar and Sidebar now provide compact navigation below 1024 px. FileTable uses stacked rows there. My Files keeps direct previews and shared files retain the owner's username and effective permission.
+- FileDialog separates lookup, matched-person confirmation, current grants and revoked access. FileDetails separates primary actions, permissions, verification, chain, replica and removal controls. StorageNodes groups providers per chunk. FileUI shares icon, badge, action and complete-value copy controls.
+- FilePreview keeps a frame visible during preparation, renders page skeletons and supports retry, direct page selection, fit to width and 50–300% zoom. The Python worker scales the embedded identity and UTC footer, measures fallback glyphs and keeps translucent marks across the page.
+- UploadFile preserves the selected file and browser transfer bar during server processing. IntegrityLogs uses readable event names and current, authorized filenames from one audit query. Inaccessible entries retain a short, expandable ID. No migration, change to cryptography, grant enforcement, storage or chain writes.
+- Frontend lint and build passed. Four unit tests, eight existing controlled Edge tests, eight responsive workflows (150 layout checks) and both two-account browser workflows passed locally. Python 3.12.16 reported 104 passed, seven opt-in skips and two deprecation warnings. See the [test log](TESTING.md) for isolation and [case register](TEST_CASES.md) for defect status.
+
+Local verification is complete. The hosted deployment is unchanged. Outstanding work includes real phone keyboard, screen reader and document readability checks, then a hosted smoke test after an approved deployment. Provider metering, multi-user load and resource analysis remain separate future work.
+
 ## Hosted application verified, 14 December 2026
 
 **Current status — supervised desktop demo ready.** The operator deployed the [Vercel site](https://secureshare-blush.vercel.app) and [Render API](https://secureshare-09d2.onrender.com/ready). This entry supersedes the deployment and startup instructions in older milestones. The existing registry, Neon database, Pinata and Filebase settings remain in place. The reviewed Git baseline was `64cc5ec`. No source, configuration, contract or deployment changes were made in this testing phase.
