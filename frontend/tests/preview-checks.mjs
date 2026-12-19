@@ -42,7 +42,9 @@ export async function checkPreview(page, marked) {
   assert.equal(ink > 50, marked)
   await page.getByRole('button', { name: 'Next', exact: true }).click()
   await page.getByRole('img', { name: 'Rendered page 2' }).waitFor()
-  await page.getByText('Page 2 of 2').waitFor()
+  const pages = page.getByLabel('Page number')
+  assert.equal(await pages.inputValue(), '2')
+  assert.equal(await pages.locator('option:checked').innerText(), '2 / 2')
   await page.getByRole('link', { name: 'Back to file details' }).click()
   await page.getByRole('link', { name: 'Preview file', exact: true }).waitFor()
 }

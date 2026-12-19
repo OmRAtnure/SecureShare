@@ -16,7 +16,7 @@
 
 body {
   margin: 0;
-  min-width: 320px;
+  overflow-wrap: anywhere;
   min-height: 100vh;
 }
 
@@ -32,10 +32,10 @@ button {
 @layer components {
   h1 { @apply text-3xl font-semibold tracking-tight; }
   h2 { @apply text-lg font-semibold; }
-  .panel { @apply rounded-xl border border-[#e1e7df] bg-white p-5 sm:p-6; }
+  .panel { @apply rounded-xl border border-[#e1e7df] bg-white p-4 sm:p-6; }
   .muted { @apply text-sm text-[#5e6d63]; }
   main a { @apply font-medium text-[#245c45] underline-offset-4 hover:underline; }
-  .primary, .secondary, .danger { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold; }
+  .primary, .secondary, .danger { @apply inline-flex items-center justify-center min-h-11 gap-2 rounded-lg px-4 py-2 text-sm font-semibold; }
   .primary { @apply bg-[#245c45] text-white hover:bg-[#194b36]; }
   .secondary { @apply border border-[#cdd8ce] bg-white text-[#245c45] hover:bg-[#f4f8f4]; }
   .danger { @apply bg-red-800 text-white; }
@@ -49,4 +49,26 @@ button {
   th { @apply font-medium text-[#58675d]; }
   dialog { @apply m-auto max-h-[85vh] w-[min(94vw,42rem)] overflow-auto rounded-xl border border-[#dce3db] bg-white p-6; }
   dialog::backdrop { background: rgb(20 37 28 / 45%); }
+}
+
+@layer components {
+  .icon-button { @apply inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg px-2 text-sm font-semibold text-[#245c45] hover:bg-[#edf3ee]; }
+  .drawer { @apply m-0 h-dvh max-h-dvh w-80 max-w-[92vw] rounded-none px-4; }
+  .file-dialog { @apply max-h-[90dvh] p-0; }
+  .file-dialog[open] { @apply flex flex-col; }
+  .file-dialog header { @apply flex shrink-0 items-center justify-between border-b border-[#e1e7df] px-4 py-2 sm:px-6; }
+  .file-dialog section + section { @apply mt-5 border-t border-[#e1e7df] pt-5; }
+  input, select, label { min-width: 0; max-width: 100%; }
+  input:not([type=file]), select { min-height: 44px; }
+  button:disabled { cursor: not-allowed; }
+  body:has(dialog[open]) { overflow: hidden; }
+  summary { cursor: pointer; }
+  @media (width < 40rem) {
+    h1 { @apply text-2xl; }
+    input:not([type=file]), select { font-size: 16px; }
+    .file-dialog { @apply m-0 h-dvh max-h-dvh w-full max-w-full rounded-none border-none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
 }

@@ -7,10 +7,10 @@ export default function DashboardLayout() {
     <div className="min-h-screen bg-[#f8f8f4]">
       <Sidebar />
 
-      <div className="md:ml-64 min-h-screen">
+      <div className="lg:ml-60 min-h-screen">
         <Navbar />
 
-        <main className="mx-auto max-w-[1440px] p-4 sm:p-8 lg:p-10">
+        <main className="mx-auto max-w-[1440px] px-3 py-5 sm:p-6 xl:p-9">
           <Outlet />
         </main>
       </div>

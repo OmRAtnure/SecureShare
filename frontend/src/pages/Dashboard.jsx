@@ -14,7 +14,7 @@ export default function Dashboard() {
   return <div className="space-y-7">
     <div className="flex flex-wrap items-center justify-between gap-4"><div><h1>Workspace overview</h1>
       <p className="muted mt-2">Your files, incoming shares and recent uploads.</p></div>
-      <Link className="primary" to="/upload"><Upload size={17} />Upload a file</Link></div>
+      <Link className="primary hidden lg:inline-flex" to="/upload"><Upload size={17} />Upload a file</Link></div>
     <ResourceState resource={files} layout="dashboard" message="Loading file totals and recent uploads…" />
     {files.data && <><section className="grid gap-4 lg:grid-cols-3">
       <StatCard to="/my-files" title="My Files" value={owned.length} icon={Folder} color="bg-[#edf3ee] text-[#245c45]" description="Excludes deleted records" />

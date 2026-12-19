@@ -75,8 +75,9 @@ try {
   step = 'replica and chain details'
   const pins = previews ? 2 : 4
   await page.getByText(pins + ' confirmed replicas · Target 2 per chunk').waitFor()
+  await page.getByText('Transaction details').click()
   await page.getByText('Transaction hash', { exact: true }).waitFor()
-  assert.equal(await page.getByRole('cell', { name: 'PINNED', exact: true }).count(), pins)
+  assert.equal(await page.locator('article').getByText('PINNED', { exact: true }).count(), pins)
   step = 'owner verification and download'
   await page.getByRole('button', { name: 'Verify integrity' }).click()
   await page.getByText(/Verification result:/).waitFor()
@@ -100,6 +101,7 @@ try {
   await recipient.page.getByRole('cell', { name: owner.username, exact: true }).waitFor()
   assert.equal(await recipient.page.getByRole('columnheader', { name: 'Preview' }).count(), 0)
   await recipient.page.getByRole('link', { name: filename, exact: true }).click()
+  await recipient.page.getByText('Transaction details').click()
   await recipient.page.getByText('Chain ID', { exact: true }).waitFor()
   assert.equal(await recipient.page.getByRole('button', { name: 'Delete file' }).count(), 0)
   assert.equal((await api(recipient, base + '/replicas')).status, 404)
@@ -110,25 +112,32 @@ try {
     assert.equal((await api(recipient, base + '/download')).status, 403)
     assert.equal(await recipient.page.getByRole('button', { name: 'Download', exact: true }).count(), 0)
     await checkPreview(recipient.page, true)
-    await page.getByLabel('Permission for ' + recipient.username).selectOption('VIEW_DOWNLOAD')
+    await page.getByRole('button', { name: 'Actions for ' + recipient.username }).click()
+    await page.getByRole('button', { name: 'Change to View & Download' }).click()
     await page.getByText(/now has View & Download access/).waitFor()
     await recipient.page.getByRole('link', { name: 'Shared With Me' }).click()
-    await recipient.page.getByText('View & Download', { exact: true }).waitFor()
+    await recipient.page.getByRole('cell', { name: 'View & Download', exact: true }).waitFor()
     await recipient.page.getByRole('link', { name: filename, exact: true }).click()
     await checkPreview(recipient.page, false)
   }
   await download(recipient.page)
   if (previews) {
-    await page.getByLabel('Permission for ' + recipient.username).selectOption('VIEW_ONLY')
+    await page.getByRole('button', { name: 'Actions for ' + recipient.username }).click()
+    await page.getByRole('button', { name: 'Change to View Only' }).click()
     await page.getByText(/now has View Only access/).waitFor()
     assert.equal((await api(recipient, base + '/download')).status, 403)
     assert.equal((await api(recipient, base + '/preview/1')).status, 200)
     assert.equal(inspectFixture(fileId).fingerprint, initial.fingerprint)
   }
   step = 'access revocation'
+  await page.getByRole('button', { name: 'Actions for ' + recipient.username }).click()
   await page.getByRole('button', { name: 'Revoke access' }).click()
   await page.getByRole('button', { name: 'Confirm revocation' }).click()
   await page.getByText('Revoked', { exact: true }).waitFor()
+  const history = await api(recipient, '/audit')
+  assert.equal(history.status, 200)
+  const revokedEvents = (await history.json()).filter(event => event.file_id === fileId)
+  assert.ok(revokedEvents.length && revokedEvents.every(event => event.file_name === null))
   if (previews) {
     assert.equal(inspectFixture(fileId).envelopes, 1)
     for (const path of ['/preview', '/preview/1', '/download']) assert.equal((await api(recipient, base + path)).status, 404)
@@ -162,7 +171,8 @@ try {
   deleted = true
   step = 'audit history and logout'
   await page.getByRole('link', { name: 'Activity' }).click()
-  await page.getByRole('cell', { name: 'DELETE', exact: true }).first().waitFor()
+  await page.getByRole('cell', { name: 'File deletion', exact: true }).first().waitFor()
+  await page.getByRole('row').filter({ hasText: 'File deletion' }).getByRole('cell', { name: filename, exact: true }).waitFor()
   await signOut(owner)
   await signOut(recipient)
   console.log('PASS: two Edge sessions, local receipt, verified downloads, sharing, revocation, cleanup, audit and logout replay.')

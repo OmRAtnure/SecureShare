@@ -5,7 +5,7 @@ export function size(bytes) {
 }
 
 export function date(value) {
-  return value ? new Date(value).toLocaleString() : 'Never recorded'
+  return value ? new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Never recorded'
 }
 
 const extensions = {

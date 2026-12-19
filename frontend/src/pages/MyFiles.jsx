@@ -17,9 +17,9 @@ export default function MyFiles({ shared = false }) {
   return <div className="space-y-6"><div className="flex flex-wrap justify-between gap-4">
     <div><h1>{shared ? 'Shared With Me' : 'My Files'}</h1><p className="muted mt-2">
       {shared ? 'Files shared with your account.' : 'Open a file to download it, verify integrity or manage access.'}</p></div>
-    {!shared && <Link to="/upload" className="primary"><Upload size={17} /> Upload a file</Link>}</div>
+    {!shared && <Link to="/upload" className="primary hidden lg:inline-flex"><Upload size={17} /> Upload a file</Link>}</div>
     <section className="panel space-y-5"><div className="flex flex-wrap items-end gap-3">
-      <label className="grow">Search files<input type="search" value={search} onChange={e => setSearch(e.target.value)} /></label>
+      <label className="grow basis-full sm:basis-48">Search files<input type="search" placeholder="Search by filename" value={search} onChange={e => setSearch(e.target.value)} /></label>
       <label>File type (extension)<select value={type} onChange={e => setType(e.target.value)}>
         <option value="">All files</option>{types.map(t => <option key={t}>{t}</option>)}</select></label>
       <button className="secondary" disabled={files.loading} onClick={files.reload}>Refresh</button></div>
