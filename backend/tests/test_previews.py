@@ -41,6 +41,21 @@ def test_derived_pages_and_watermark(kind):
         assert len(raster.crop((0, raster.height-36, raster.width, raster.height)).getcolors(10000)) > 2
 
 
+def test_long_watermark_fits_even_with_proportional_font(monkeypatch):
+    from PIL import ImageChops, ImageFont
+    from app.services import preview_worker
+
+    monkeypatch.setattr(preview_worker, "font", lambda size: ImageFont.load_default(size=size))
+    page = Image.new("RGB", (140, 80), "white")
+    raster = Image.open(io.BytesIO(preview_worker.encode(page, "w" * 64)))
+    footer = raster.crop((0, page.height + 16, raster.width, raster.height))
+    ink = ImageChops.difference(footer, Image.new("RGB", footer.size, "#eff3ef"))
+    left, top, right, bottom = ink.getbbox()
+    assert 0 < left < right < footer.width
+    assert 0 < top < bottom < footer.height
+    assert bottom - top > 3 * (raster.width // 25)
+
+
 @pytest.mark.parametrize(("kind", "data", "page", "status"), [
     ("pdf", b"malformed", 1, 422), ("jpg", b"invalid", 1, 422),
     ("png", b"invalid", 1, 422), ("txt", b"\x00\xff", 1, 422),

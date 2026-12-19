@@ -164,7 +164,10 @@ def encode(page, viewer):
         timestamp = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
         # Scale with the raster so a fit-width phone still shows a readable signature.
         unit = width // 25
-        lines = [viewer[i:i + 32] for i in range(0, len(viewer), 32)] + [timestamp]
+        signature = font(unit)
+        # The fallback font can be proportional on a minimal Linux image.
+        columns = min(32, int((width - 2 * unit) / max(signature.getlength(c) for c in set(viewer))))
+        lines = [viewer[i:i + columns] for i in range(0, len(viewer), columns)] + [timestamp]
         footer = (len(lines) * 3 + 1) * unit // 2
     canvas = Image.new("RGB", (width, page.height + 16 + footer), "#eff3ef")
     canvas.paste(page, ((width - page.width) // 2, 8))
@@ -177,7 +180,7 @@ def encode(page, viewer):
                       fill=(35, 67, 49, 105), stroke_width=1, stroke_fill=(255, 255, 255, 95))
         for i, line in enumerate(lines):
             draw.text((width // 2, page.height + 16 + unit + i * 3 * unit // 2),
-                      line, anchor="mm", font=font(unit), fill="#214d38")
+                      line, anchor="mm", font=signature, fill="#214d38")
     output = io.BytesIO()
     canvas.save(output, "PNG")
     return output.getvalue()
