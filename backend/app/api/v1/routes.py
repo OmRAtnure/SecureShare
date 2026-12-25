@@ -6,7 +6,7 @@ from urllib.parse import quote
 from uuid import UUID, uuid4
 
 from argon2.exceptions import VerificationError
-from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Response, UploadFile
 from fastapi.responses import StreamingResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import and_, or_, select
@@ -47,8 +47,8 @@ def register(body: Registration, db: DB):
     return user
 
 
-@router.post("/auth/login", response_model=Token, responses={204: {"description": "Browser session established"}})
-def login(form: Annotated[OAuth2PasswordRequestForm, Depends()], db: DB, request: Request):
+@router.post("/auth/login", response_model=Token)
+def login(form: Annotated[OAuth2PasswordRequestForm, Depends()], db: DB):
     user = files.one(db, User, username=form.username.lower())
     try:
         if len(form.password) > 128:
@@ -61,32 +61,26 @@ def login(form: Annotated[OAuth2PasswordRequestForm, Depends()], db: DB, request
         raise HTTPException(401, "Invalid credentials") from None
     if not user:
         raise HTTPException(401, "Invalid credentials")
-    browser = request.headers.get("x-secureshare-client") == "web"
-    response = Response(status_code=204) if browser else None
-    token = auth.issue(user.id, response)
+    token = auth.issue(user.id)
     files.audit(db, user, None, "LOGIN", "SUCCESS")
     db.commit()
-    return response if browser else Token(access_token=token)
+    return Token(access_token=token)
 
 
 @router.post("/auth/logout", status_code=204)
-def logout(access: Annotated[auth.Access, Depends(auth.current_access)], db: DB, request: Request):
+def logout(access: Annotated[auth.Access, Depends(auth.current_access)], db: DB):
     statement = insert(RevokedToken).values(jti=access.jti, user_id=access.user.id, expires_at=access.expires_at)
     inserted = db.scalar(statement.on_conflict_do_nothing(index_elements=[RevokedToken.jti]).returning(RevokedToken.jti))
     if inserted is None:
         raise auth.unauthorized()
     files.audit(db, access.user, None, "LOGOUT", "SUCCESS")
     db.commit()
-    response = Response(status_code=204)
-    if "authorization" not in request.headers:
-        response.delete_cookie(auth.COOKIE, **auth.COOKIE_OPTIONS)
-    return response
+    return Response(status_code=204)
 
 
 @router.get("/auth/me", response_model=UserView)
-def me(access: Annotated[auth.Access, Depends(auth.current_access)], response: Response):
-    response.headers["X-Session-Expires"] = str(int(access.expires_at.timestamp()))
-    return access.user
+def me(user: Actor):
+    return user
 
 
 @router.get("/users/lookup", response_model=UserView)

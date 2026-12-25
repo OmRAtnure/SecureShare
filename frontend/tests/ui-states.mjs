@@ -9,12 +9,8 @@ const origin = 'http://127.0.0.1:5173'
 before(async () => { browser = await chromium.launch({ channel: 'msedge' }) })
 after(async () => { await browser?.close() })
 
-function rejectSession(route) {
-  return route.fulfill({ status: 401, json: { detail: 'Invalid credentials' },
-    headers: { 'Set-Cookie': '__Secure-secureshare=; Secure; HttpOnly; SameSite=Strict; Path=/api/v1; Max-Age=0' } })
-}
-const stored = page => page.evaluate(() => sessionStorage.getItem('secureshare.access_token') !== null)
-const hasCookie = async page => (await page.context().cookies()).some(c => c.name === '__Secure-secureshare')
+const tokenKey = 'secureshare.access_token'
+const stored = page => page.evaluate(key => Boolean(sessionStorage.getItem(key)), tokenKey)
 
 test('a tab already on login adopts a new session and ends it when the other tab expires', async t => {
   let waiting
@@ -27,7 +23,7 @@ test('a tab already on login adopts a new session and ends it when the other tab
   })
   await page.getByText('No uploads yet.').waitFor()
   await waiting.getByText('No uploads yet.').waitFor()
-  assert.equal(await hasCookie(waiting), true)
+  assert.equal(await stored(waiting), true)
   await page.clock.fastForward(601000)
   await waiting.getByLabel('Password').waitFor()
   assert.equal(await stored(waiting), false)
@@ -57,7 +53,8 @@ test('independent tabs validate the same session, retain deep links and sign out
     if (path !== '/auth/logout') return false
     logouts++
     await logout.promise
-    return false
+    await route.fulfill({ status: 204 })
+    return true
   }, 1366)
   await first.getByText('No uploads yet.').waitFor()
   second = await first.context().newPage()
@@ -71,7 +68,7 @@ test('independent tabs validate the same session, retain deep links and sign out
   const url = origin + '/my-files?view=list#files'
   await second.goto(url)
   assert.equal(await second.opener(), null)
-  assert.ok(await hasCookie(second))
+  await second.waitForFunction(key => !!sessionStorage.getItem(key), tokenKey)
   await second.getByText('Checking your session…').waitFor()
   assert.equal(await second.getByRole('navigation').count(), 0)
   validation.resolve()
@@ -102,7 +99,7 @@ for (const reason of ['failed logout', 'server rejection']) {
         logouts++
         await route.abort()
       } else if (reject && path === '/auth/me') {
-        await rejectSession(route)
+        await route.fulfill({ status: 401, json: { detail: 'Invalid credentials' } })
       } else return false
       return true
     }, 1366)
@@ -116,7 +113,7 @@ for (const reason of ['failed logout', 'server rejection']) {
       await first.getByText(/did not confirm token revocation/).waitFor()
     } else {
       reject = true
-      await first.evaluate(() => window.dispatchEvent(new Event('focus')))
+      await first.reload()
     }
     for (const page of [first, other]) {
       await page.getByLabel('Password').waitFor()
@@ -139,8 +136,8 @@ test('restoration checks identity before loading private data and retries transi
     return true
   })
   await page.getByText('No uploads yet.').waitFor()
-  assert.equal(await hasCookie(page), true)
-  assert.deepEqual(await page.evaluate(() => Object.keys(sessionStorage)), [])
+  assert.equal(await stored(page), true)
+  assert.deepEqual(await page.evaluate(() => Object.keys(sessionStorage)), [tokenKey])
   failure = 'offline'
   lists = 0
   await page.reload()
@@ -149,7 +146,7 @@ test('restoration checks identity before loading private data and retries transi
   gate.resolve()
   for (const [message, next] of [[/Check your connection/, 429], [/Unavailable 429/, 503], [/Unavailable 503/, null]]) {
     await page.getByRole('alert').filter({ hasText: message }).waitFor()
-    assert.equal(await hasCookie(page), true)
+    assert.equal(await stored(page), true)
     assert.equal(lists, 0)
     assert.equal(page.url(), origin + '/')
     failure = next
@@ -163,17 +160,16 @@ for (const reason of ['malformed', 'expired', 'revoked']) {
     let deny = false
     const page = await fixture(browser, t, async (route, path) => {
       if (!deny || path !== '/auth/me') return false
-      await rejectSession(route)
+      await route.fulfill({ status: 401, json: { detail: 'Invalid credentials' } })
       return true
     })
     await page.getByText('No uploads yet.').waitFor()
     if (reason === 'revoked') deny = true
-    else if (reason === 'expired') await page.context().clearCookies()
-    else await page.context().addCookies([{ name: '__Secure-secureshare', value: 'invalid', domain: '127.0.0.1',
-      path: '/api/v1', secure: true, httpOnly: true, sameSite: 'Strict' }])
+    else await page.evaluate(([key, invalid]) => {
+      sessionStorage.setItem(key, invalid ? 'invalid' : 'test.' + btoa('{"exp":1}').replaceAll('=', '') + '.test')
+    }, [tokenKey, reason === 'malformed'])
     await page.reload()
     await page.waitForURL('**/login')
-    assert.equal(await hasCookie(page), false)
     assert.equal(await stored(page), false)
     assert.equal(await page.getByRole('navigation').count(), 0)
   })
@@ -195,7 +191,8 @@ test('logout clears private state before the authenticated revocation response',
     if (path !== '/auth/logout') return false
     assert.equal(route.request().method(), 'POST')
     await gate.promise
-    return false
+    await route.fulfill({ status: 204 })
+    return true
   }, 1366)
   await page.getByText('No uploads yet.').waitFor()
   await page.getByRole('button', { name: 'Sign out' }).click()
@@ -208,13 +205,13 @@ test('logout clears private state before the authenticated revocation response',
   await page.getByLabel('Password').waitFor()
 })
 
-test('blocked sessionStorage does not affect cookie restoration', async t => {
+test('blocked sessionStorage falls back to a page-only sign-in', async t => {
   const page = await fixture(browser, t, async () => false, 390, p => p.addInitScript(() => {
     Object.defineProperty(window, 'sessionStorage', { get() { throw new Error('Blocked') } })
   }))
   await page.getByText('No uploads yet.').waitFor()
   await page.reload()
-  await page.getByText('No uploads yet.').waitFor()
+  await page.getByLabel('Password').waitFor()
 })
 
 test('mobile workspace retries a failed list and restores the session on reload', async t => {
@@ -380,11 +377,11 @@ test('a download grant exposes preview and original with distinct download and v
   await page.getByText('Verification result: VERIFIED').waitFor()
 })
 
-test('revoked session returned by route check clears the private workspace', async t => {
+test('revoked bearer returned by route check clears the private workspace', async t => {
   let revoked = false
   const page = await fixture(browser, t, async (route, path) => {
     if (path !== '/auth/me' || !revoked) return false
-    await rejectSession(route)
+    await route.fulfill({ status: 401, json: { detail: 'Invalid credentials' } })
     return true
   })
   await page.getByText('No uploads yet.').waitFor()
@@ -407,7 +404,7 @@ test('a view-only recipient navigates raster pages and loses the image on a reje
     else if (path === '/files/item/integrity') await route.fulfill({ json: { chain_id: 31337 } })
     else if (path === '/files/item/preview') await route.fulfill({ json: { ...file, pages: 2 } })
     else if (path.startsWith('/files/item/preview/')) {
-      if (expired) await rejectSession(route)
+      if (expired) await route.fulfill({ status: 401, json: { detail: 'Invalid credentials' } })
       else await route.fulfill({ contentType: 'image/png', body: Buffer.from(
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j9p8AAAAASUVORK5CYII=', 'base64') })
     } else return false
@@ -452,25 +449,20 @@ test('a view-only recipient navigates raster pages and loses the image on a reje
   assert.equal(await page.evaluate(() => sessionStorage.length), 0)
 })
 test('network failure during logout ends local access and reports unconfirmed revocation', async t => {
-  let offline = true
   const page = await fixture(browser, t, async (route, path) => {
-    if (path !== '/auth/logout' || !offline) return false
+    if (path !== '/auth/logout') return false
     await route.abort()
     return true
   })
   await page.getByText('No uploads yet.').waitFor()
   await page.getByRole('button', { name: 'Open navigation' }).click()
   await page.getByRole('button', { name: 'Sign out' }).click()
-  await page.getByText(/did not confirm token revocation/).waitFor()
+  await page.getByText('Signed out on this device. The server did not confirm token revocation.').waitFor()
   assert.equal(await page.evaluate(() => sessionStorage.length), 0)
   await page.reload()
   await page.getByRole('button', { name: 'Sign in' }).waitFor()
   await page.goto(origin + '/shared-files')
   await page.waitForURL('**/login')
-  offline = false
-  await page.getByRole('button', { name: 'Retry sign out' }).click()
-  await page.getByText('Signed out. The server revoked this session.').waitFor()
-  assert.equal(await hasCookie(page), false)
 })
 
 test('partial upload opens the recorded file and pending cleanup can be retried', async t => {

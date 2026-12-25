@@ -1,15 +1,12 @@
 # SecureShare implementation handoff
 
-## Persistent browser sessions · 25 December 2026
+## Authentication rollback · 25 December 2026
 
-Closing the last tab previously removed the only available sessionStorage copies and stopped all BroadcastChannel responders. The new first-party HttpOnly cookie persists for the original 30 minutes. Browser login returns an empty 204. FastAPI checks the JWT and revocation on each protected call, requires a custom header for cookies and allowlists browser write origins. The frontend checks identity before private rendering and supports retry and token-free tab notifications. API clients retain bearer access. No database migration or changes to the cryptography, replication or registry.
+Reverted `966c0e8` to restore the application and configuration from `d2a8e42`. The browser stores a bearer in sessionStorage and uses BroadcastChannel to discover sessions in open tabs. Discovery tries four times within a nominal 2.5 seconds. After all tabs close, users may need to sign in again. The API retains JWT expiry and revocation.
 
-- Python 3.12 backend suite passed 110 tests with seven opt-in skips and two dependency warnings. The cookie and Render suites passed all 17 cases after adding the development Swagger origin. Coverage includes signed expired, malformed and revoked credentials, non-renewal, wrong origin, missing header and CORS preflight.
-- Frontend lint and production build passed, as did four unit tests and 20 controlled Edge tests. These include offline, 429 and 503 recovery, failed logout with retry and access rejection across tabs.
-- Edge with a temporary persistent profile and actual Vite, FastAPI and isolated PostgreSQL 17 passed login, refresh, independent tabs, reopening after all application tabs closed, full process restart with the same credential, missing-header rejection, synchronized logout and invalid and revoked cookie replay. No API interception in this run.
-- The two-user workflow used real local file processing, in-memory storage providers and a simulated registry. PDF raster preview, watermarking, page navigation, original download checks, permission changes, revocation, re-sharing, envelope checks, image/text/CSV previews, deletion and logout replay passed.
-- The 25 MiB browser workflow passed with 26,214,400 bytes and matching owner and recipient download SHA-256 digests. The test reads the owner listing when Edge evicts a large request from its inspector cache. Its replica calculation includes the 16-byte authentication tag, which takes an additional chunk at this exact boundary.
-- Pending after authorization only. Configure the exact Render UI origin and relative Vercel API base as documented in [RENDER.md](RENDER.md). Verify hosted cookie and Origin forwarding, expiry, full-size transfer timings, browser restart and logout with third-party cookies blocked. The hosted providers, Neon, chain and Vercel routing were not exercised in these runs. No push or deployment.
+Before pushing, frontend lint, four unit tests, the production build with the public Render API URL, 16 targeted Edge checks and one production-build tab discovery test passed. Python 3.12 passed all 22 API and Render tests with two dependency warnings. The local deployment build produced `index-D9RcTYfa.js`. No live accounts or application data were changed by the tests.
+
+The pre-push deployment used the direct Render URL and allowed the production Vercel origin. Release checks after push include comparing the public bundle with the tested build, confirming Render's bearer login schema and testing CORS preflight and signed-out identity. A live account sign-in is outside these read-only deployment checks.
 
 ## Live cross-tab investigation · 25 December 2026
 
