@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 
 const origin = 'http://127.0.0.1:5173'
-export async function fixture(browser, t, handle, width = 390) {
+export async function fixture(browser, t, handle, width = 390, setup) {
   const page = await browser.newPage({ viewport: { width, height: 844 } })
   page.setDefaultTimeout(7000)
   t.after(() => page.close())
+  if (setup) await setup(page)
   const token = 'test.' + Buffer.from(JSON.stringify({ exp: Math.ceil(Date.now()/1000) + 600 })).toString('base64url') + '.test'
   await page.route('**/api/v1/**', async route => {
     const path = new URL(route.request().url()).pathname.slice(7)

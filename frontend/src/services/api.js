@@ -3,13 +3,43 @@ import axios from 'axios'
 // Leave room for the free API instance to wake up before serving the first request.
 const http = axios.create({ baseURL: import.meta.env?.VITE_API_BASE_URL || '/api/v1', timeout: 180000 })
 export const transferTimeout = 15 * 60 * 1000
+const tokenKey = 'secureshare.access_token'
 let token = ''
 let lifetime = new AbortController()
 
+// Only use exp for the local timer. FastAPI validates the JWT and supplies the identity.
+function expiry(value) {
+  try {
+    if (!/^[\w-]+\.[\w-]+\.[\w-]+$/.test(value)) return 0
+    const payload = value.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+    const { exp } = JSON.parse(atob(payload))
+    return Number.isFinite(exp) && exp * 1000 > Date.now() ? exp * 1000 : 0
+  } catch { return 0 }
+}
+
 export function setToken(value) {
+  const expires = expiry(value)
   lifetime.abort()
   lifetime = new AbortController()
-  token = value
+  token = expires ? value : ''
+  try {
+    if (token) window.sessionStorage.setItem(tokenKey, token)
+    else window.sessionStorage.removeItem(tokenKey)
+  } catch { /* Storage blocked or full. Keep this page usable in memory. */ }
+  return expires
+}
+
+export function restoreSession() {
+  let stored
+  try { stored = window.sessionStorage.getItem(tokenKey) }
+  catch { return 0 }
+  return stored === null ? 0 : setToken(stored)
+}
+
+export function revokeSession() {
+  const credential = token
+  setToken('')
+  return request('/auth/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + credential } })
 }
 
 export async function request(path, options = {}) {

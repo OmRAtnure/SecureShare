@@ -9,7 +9,100 @@ const origin = 'http://127.0.0.1:5173'
 before(async () => { browser = await chromium.launch({ channel: 'msedge' }) })
 after(async () => { await browser?.close() })
 
-test('mobile workspace shows loading, retries a failed list and clears memory on reload', async t => {
+const tokenKey = 'secureshare.access_token'
+const stored = page => page.evaluate(key => Boolean(sessionStorage.getItem(key)), tokenKey)
+
+test('restoration checks identity before loading private data and retries transient failures', async t => {
+  const gate = Promise.withResolvers()
+  let failure, lists = 0
+  const page = await fixture(browser, t, async (route, path) => {
+    if (path === '/files') lists++
+    if (path !== '/auth/me' || !failure) return false
+    await gate.promise
+    if (failure === 'offline') await route.abort()
+    else await route.fulfill({ status: failure, json: { detail: 'Unavailable ' + failure } })
+    return true
+  })
+  await page.getByText('No uploads yet.').waitFor()
+  assert.equal(await stored(page), true)
+  assert.deepEqual(await page.evaluate(() => Object.keys(sessionStorage)), [tokenKey])
+  failure = 'offline'
+  lists = 0
+  await page.reload()
+  await page.getByText('Checking your session…').waitFor()
+  assert.equal(await page.getByLabel('Password').count(), 0)
+  gate.resolve()
+  for (const [message, next] of [[/Check your connection/, 429], [/Unavailable 429/, 503], [/Unavailable 503/, null]]) {
+    await page.getByRole('alert').filter({ hasText: message }).waitFor()
+    assert.equal(await stored(page), true)
+    assert.equal(lists, 0)
+    assert.equal(page.url(), origin + '/')
+    failure = next
+    await page.getByRole('button', { name: 'Retry' }).click()
+  }
+  await page.getByText('No uploads yet.').waitFor()
+})
+
+for (const reason of ['malformed', 'expired', 'revoked']) {
+  test(reason + ' token is removed on reload', async t => {
+    let deny = false
+    const page = await fixture(browser, t, async (route, path) => {
+      if (!deny || path !== '/auth/me') return false
+      await route.fulfill({ status: 401, json: { detail: 'Invalid credentials' } })
+      return true
+    })
+    await page.getByText('No uploads yet.').waitFor()
+    if (reason === 'revoked') deny = true
+    else await page.evaluate(([key, invalid]) => {
+      sessionStorage.setItem(key, invalid ? 'invalid' : 'test.' + btoa('{"exp":1}').replaceAll('=', '') + '.test')
+    }, [tokenKey, reason === 'malformed'])
+    await page.reload()
+    await page.waitForURL('**/login')
+    assert.equal(await stored(page), false)
+    assert.equal(await page.getByRole('navigation').count(), 0)
+  })
+}
+
+test('expiry timer ends the restored session', async t => {
+  const page = await fixture(browser, t, async () => false, 390, p => p.clock.install())
+  await page.getByText('No uploads yet.').waitFor()
+  await page.reload()
+  await page.getByText('No uploads yet.').waitFor()
+  await page.clock.fastForward(601000)
+  await page.getByText('Your session has expired.').waitFor()
+  assert.equal(await stored(page), false)
+})
+
+test('logout clears private state before the authenticated revocation response', async t => {
+  const gate = Promise.withResolvers()
+  const page = await fixture(browser, t, async (route, path) => {
+    if (path !== '/auth/logout') return false
+    assert.equal(route.request().method(), 'POST')
+    await gate.promise
+    await route.fulfill({ status: 204 })
+    return true
+  }, 1366)
+  await page.getByText('No uploads yet.').waitFor()
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await page.getByText('Signing out…').waitFor()
+  assert.equal(await stored(page), false)
+  assert.equal(await page.getByRole('navigation').count(), 0)
+  gate.resolve()
+  await page.getByText('Signed out. The server revoked this session.').waitFor()
+  await page.reload()
+  await page.getByLabel('Password').waitFor()
+})
+
+test('blocked sessionStorage falls back to a page-only sign-in', async t => {
+  const page = await fixture(browser, t, async () => false, 390, p => p.addInitScript(() => {
+    Object.defineProperty(window, 'sessionStorage', { get() { throw new Error('Blocked') } })
+  }))
+  await page.getByText('No uploads yet.').waitFor()
+  await page.reload()
+  await page.getByLabel('Password').waitFor()
+})
+
+test('mobile workspace retries a failed list and restores the session on reload', async t => {
   let release
   const gate = new Promise(resolve => { release = resolve })
   let first = true
@@ -31,7 +124,8 @@ test('mobile workspace shows loading, retries a failed list and clears memory on
   await page.getByText('No uploads yet.').waitFor()
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
   await page.reload()
-  await page.waitForURL('**/login')
+  await page.getByText('No uploads yet.').waitFor()
+  assert.equal(page.url(), origin + '/')
 })
 test('dashboard cards work by keyboard and pointer, and owned files keep their previews', async t => {
   const file = { id: 'owned', owner_id: 'owner', owner_username: 'tester', name: 'notes.txt', size: 512,
@@ -184,6 +278,7 @@ test('revoked bearer returned by route check clears the private workspace', asyn
   await page.getByRole('link', { name: 'My Files', exact: true }).click()
   await page.waitForURL('**/login')
   await page.getByText('Your session has ended. Sign in again.').waitFor()
+  assert.equal(await page.evaluate(() => sessionStorage.length), 0)
   assert.equal(await page.getByRole('navigation').count(), 0)
 })
 
@@ -217,11 +312,17 @@ test('a view-only recipient navigates raster pages and loses the image on a reje
   await page.getByLabel('File type (extension)').selectOption('PDF')
   await page.getByRole('link', { name: file.name, exact: true }).click()
   await page.getByRole('button', { name: 'Verify integrity' }).waitFor()
+  await page.reload()
+  await page.getByRole('button', { name: 'Verify integrity' }).waitFor()
+  assert.equal(page.url(), origin + '/files/item')
   assert.equal(await page.getByRole('button', { name: 'Download', exact: true }).count(), 0)
   assert.equal(await page.getByRole('button', { name: 'Share / manage access' }).count(), 0)
   await page.getByRole('link', { name: 'Preview file' }).click()
   const image = page.getByRole('img', { name: 'Rendered page 1' })
   await image.waitFor()
+  await page.reload()
+  await image.waitFor()
+  assert.equal(page.url(), origin + '/files/item/preview')
   const previous = await image.getAttribute('src')
   assert.match(previous, /^blob:/)
   await page.getByRole('button', { name: 'Next' }).click()
@@ -233,6 +334,7 @@ test('a view-only recipient navigates raster pages and loses the image on a reje
   await page.getByRole('button', { name: 'Previous' }).click()
   await page.waitForURL('**/login')
   assert.equal(await page.getByRole('img').count(), 0)
+  assert.equal(await page.evaluate(() => sessionStorage.length), 0)
 })
 test('network failure during logout ends local access and reports unconfirmed revocation', async t => {
   const page = await fixture(browser, t, async (route, path) => {
@@ -244,6 +346,9 @@ test('network failure during logout ends local access and reports unconfirmed re
   await page.getByRole('button', { name: 'Open navigation' }).click()
   await page.getByRole('button', { name: 'Sign out' }).click()
   await page.getByText('Signed out on this device. The server did not confirm token revocation.').waitFor()
+  assert.equal(await page.evaluate(() => sessionStorage.length), 0)
+  await page.reload()
+  await page.getByRole('button', { name: 'Sign in' }).waitFor()
   await page.goto(origin + '/shared-files')
   await page.waitForURL('**/login')
 })

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
-import { request, setToken } from './services/api'
+import { request, restoreSession, revokeSession, setToken } from './services/api'
 import { Session } from './services/session'
 import { useResource } from './services/useResource'
 import ResourceState from './components/ResourceState'
@@ -14,21 +14,29 @@ import AuthPage from './pages/AuthPage'
 import FileDetails from './pages/FileDetails'
 import FilePreview from './pages/FilePreview'
 
-function ProtectedWorkspace() {
+const initialExpiry = restoreSession()
+
+function ProtectedWorkspace({ logout }) {
   const identity = useResource('/auth/me')
-  return identity.data ? <DashboardLayout /> : <main className="grid min-h-screen place-items-center">
-    <ResourceState resource={identity} message="Checking your session…" />
+  if (identity.data) return <Session.Provider value={{ user: identity.data, logout }}>
+    <DashboardLayout />
+  </Session.Provider>
+  return <main className="grid min-h-screen place-items-center p-4">
+    <div className="space-y-3">
+      <ResourceState resource={identity} message="Checking your session…" />
+      {identity.error && <button className="secondary" onClick={logout}>Sign out</button>}
+    </div>
   </main>
 }
 
 export default function App() {
-  const [account, setAccount] = useState(null)
+  const [expires, setExpires] = useState(initialExpiry)
   const [notice, setNotice] = useState('')
   const [leaving, setLeaving] = useState(false)
   const location = useLocation()
   const end = useCallback((message) => {
     setToken('')
-    setAccount(null)
+    setExpires(0)
     setNotice(message)
   }, [])
   useEffect(() => {
@@ -37,38 +45,36 @@ export default function App() {
     return () => window.removeEventListener('session-ended', expired)
   }, [end])
   useEffect(() => {
-    if (!account) return
-    const timeout = setTimeout(() => end('Your session has expired.'), Math.max(0, account.expires - Date.now()))
+    if (!expires) return
+    const timeout = setTimeout(() => end('Your session has expired.'), Math.max(0, expires - Date.now()))
     const check = () => { request('/auth/me').catch(() => {}) }
     window.addEventListener('focus', check)
     return () => { clearTimeout(timeout); window.removeEventListener('focus', check) }
-  }, [account, end])
+  }, [expires, end])
   async function login(username, password) {
     const reply = await request('/auth/login', { method: 'POST', data: new URLSearchParams({ username, password }) })
-    const claims = JSON.parse(atob(reply.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
-    setToken(reply.access_token)
-    try {
-      const user = await request('/auth/me')
-      setAccount({ user, expires: claims.exp * 1000 })
-      setNotice('')
-    } catch (error) { setToken(''); throw error }
+    const deadline = setToken(reply.access_token)
+    if (!deadline) throw new Error('Invalid or expired session. Sign in again.')
+    setExpires(deadline)
+    setNotice('')
   }
   async function logout() {
     setLeaving(true)
+    setExpires(0)
     try {
-      await request('/auth/logout', { method: 'POST' })
-      end('Signed out. The server revoked this session.')
+      await revokeSession()
+      setNotice('Signed out. The server revoked this session.')
     } catch (error) {
-      end(error.status === 401 ? 'This session has already ended.' :
+      setNotice(error.status === 401 ? 'This session has already ended.' :
         'Signed out on this device. The server did not confirm token revocation.')
     } finally { setLeaving(false) }
   }
   if (leaving) return <main className="grid min-h-screen place-items-center"><Pending>Signing out…</Pending></main>
-  return <Session.Provider value={{ user: account?.user, login, logout, notice }}>
+  return <Session.Provider value={{ login, notice }}>
     <Routes>
       {['login', 'register'].map(path => <Route key={path} path={'/' + path}
-        element={account ? <Navigate to="/" replace /> : <AuthPage key={path} register={path === 'register'} />} />)}
-      <Route element={account ? <ProtectedWorkspace key={location.pathname} /> : <Navigate to="/login" replace />}>
+        element={expires ? <Navigate to="/" replace /> : <AuthPage key={path} register={path === 'register'} />} />)}
+      <Route element={expires ? <ProtectedWorkspace key={location.pathname} logout={logout} /> : <Navigate to="/login" replace />}>
         <Route index element={<Dashboard />} />
         <Route path="my-files" element={<MyFiles />} />
         <Route path="shared-files" element={<MyFiles key="shared" shared />} />

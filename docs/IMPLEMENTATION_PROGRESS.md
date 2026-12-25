@@ -1,5 +1,11 @@
 # SecureShare implementation handoff
 
+## Tab session restoration · 25 December 2026
+
+The frontend now saves the access JWT in sessionStorage and reuses the protected route's FastAPI identity check on reload. This supersedes the historical memory-only behavior below. The [security notes](SECURITY.md#browser-session) document the additional XSS exposure, storage fallback and logout behavior.
+
+Frontend lint and production build passed. All four unit tests and all 15 controlled Microsoft Edge tests in `frontend/tests/ui-states.mjs` passed. Coverage includes sign-in, dashboard, detail and preview reloads, pending validation, network failure, 429 and 503 retries, malformed and expired tokens, expiry while open, revoked sessions, authenticated 401s, unavailable storage, successful logout and unconfirmed revocation followed by refresh. The API responses were fixtures. Hosted refresh and live revocation remain unverified in this run. No backend or blockchain changes or live tests.
+
 ## Responsive workspace · 19 December 2026
 
 The starting tree was clean at `84b6dd3`. Existing dashboard totals, routes, filename filters, permissions and owner usernames were retained. The [responsive review](evidence/responsive-2026-12-19/README.md) pairs 29 new local Edge screenshots with the 14 December hosted evidence.
