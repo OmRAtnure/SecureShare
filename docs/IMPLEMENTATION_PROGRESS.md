@@ -1,5 +1,21 @@
 # SecureShare implementation handoff
 
+## Live cross-tab investigation · 25 December 2026
+
+GitHub reported Vercel success for `423ea6b`. The production JavaScript at [SecureShare](https://secureshare-blush.vercel.app), `index-LAp4Cl_e.js`, matched the 381,862 bytes built from that clean revision with the public Render API base.
+
+Edge ran two independent test sessions against the real Render API with no intercepted responses. Two disposable registrations and their authentication and audit records remain. No files were uploaded. The same accounts were reused in the local production build through a loopback proxy to Render.
+
+| Check | Hosted 423ea6b | Local retry change |
+| --- | --- | --- |
+| Independent tab without opener, normal source | Opened My Files, identity 200 | Same, including refresh |
+| Pause source JavaScript via DevTools until 1.15 s after first probe | Single request, login form appeared about 484 ms later, no destination identity check | Fourth request answered at about 1.50 s, identity 200, My Files retained |
+| Sign out and replay against auth/me | Logout 204, both tabs empty, replay 401 | Same |
+
+The pause reproduced a missed handoff, independently of backend availability. It does not establish why the original user's tab failed. Playwright kept both tabs visible. A separate Edge profile without focus emulation confirmed that a hidden, signed-out observer received messages even between freeze and resume events. Visibility alone did not reproduce the fault. An old frontend tab, separate storage partitions, no live peer or suspension beyond the retry window can still require sign-in.
+
+The new request sequence shares one ID and stops on session resolution. The no-peer login screen can now take about 2.5 seconds to appear. Existing storage, FastAPI validation, JWT lifetime and server revocation are unchanged. Frontend lint, build, four unit tests and `node --test frontend/tests/tab-discovery.mjs` passed. Run that Edge timing regression after building the frontend, with loopback port 4173 free. It observes actual requests without answering them. The fix has only been tested locally against Render. Production retest is pending deployment.
+
 ## Cross-tab authentication · 25 December 2026
 
 An independent tab had empty sessionStorage and redirected to login before it could discover a session. The React workspace now requests the active JWT from listening tabs via BroadcastChannel and validates it through FastAPI before rendering private routes. Login and session-ending messages synchronize tabs without changing JWT lifetimes or the revocation endpoint. See [browser session limitations](SECURITY.md#browser-session) for the 500 ms discovery window, suspended tabs and same-origin script risks.

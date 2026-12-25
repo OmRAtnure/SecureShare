@@ -71,8 +71,15 @@ export function watchSession(onChange) {
   if (current) finish(current)
   else {
     pending = crypto.getRandomValues(new Uint32Array(4)).join('-')
-    channel.postMessage({ type: 'request', request: pending })
-    timer = setTimeout(() => finish(null), 500)
+    // A background tab can miss the first message or reply after a pause.
+    // Reuse one request ID so a late reply to any attempt is still valid.
+    const waits = [250, 500, 750, 1000]
+    function discover(attempt) {
+      if (attempt === waits.length) return finish(null)
+      channel.postMessage({ type: 'request', request: pending })
+      timer = setTimeout(() => discover(attempt + 1), waits[attempt])
+    }
+    discover(0)
   }
   return () => {
     clearTimeout(timer)
