@@ -1,5 +1,16 @@
 # SecureShare implementation handoff
 
+## Persistent browser sessions · 25 December 2026
+
+Closing the last tab previously removed the only available sessionStorage copies and stopped all BroadcastChannel responders. The new first-party HttpOnly cookie persists for the original 30 minutes. Browser login returns an empty 204. FastAPI checks the JWT and revocation on each protected call, requires a custom header for cookies and allowlists browser write origins. The frontend checks identity before private rendering and supports retry and token-free tab notifications. API clients retain bearer access. No database migration or changes to the cryptography, replication or registry.
+
+- Python 3.12 backend suite passed 110 tests with seven opt-in skips and two dependency warnings. The cookie and Render suites passed all 17 cases after adding the development Swagger origin. Coverage includes signed expired, malformed and revoked credentials, non-renewal, wrong origin, missing header and CORS preflight.
+- Frontend lint and production build passed, as did four unit tests and 20 controlled Edge tests. These include offline, 429 and 503 recovery, failed logout with retry and access rejection across tabs.
+- Edge with a temporary persistent profile and actual Vite, FastAPI and isolated PostgreSQL 17 passed login, refresh, independent tabs, reopening after all application tabs closed, full process restart with the same credential, missing-header rejection, synchronized logout and invalid and revoked cookie replay. No API interception in this run.
+- The two-user workflow used real local file processing, in-memory storage providers and a simulated registry. PDF raster preview, watermarking, page navigation, original download checks, permission changes, revocation, re-sharing, envelope checks, image/text/CSV previews, deletion and logout replay passed.
+- The 25 MiB browser workflow passed with 26,214,400 bytes and matching owner and recipient download SHA-256 digests. The test reads the owner listing when Edge evicts a large request from its inspector cache. Its replica calculation includes the 16-byte authentication tag, which takes an additional chunk at this exact boundary.
+- Pending after authorization only. Configure the exact Render UI origin and relative Vercel API base as documented in [RENDER.md](RENDER.md). Verify hosted cookie and Origin forwarding, expiry, full-size transfer timings, browser restart and logout with third-party cookies blocked. The hosted providers, Neon, chain and Vercel routing were not exercised in these runs. No push or deployment.
+
 ## Live cross-tab investigation · 25 December 2026
 
 GitHub reported Vercel success for `423ea6b`. The production JavaScript at [SecureShare](https://secureshare-blush.vercel.app), `index-LAp4Cl_e.js`, matched the 381,862 bytes built from that clean revision with the public Render API base.

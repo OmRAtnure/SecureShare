@@ -4,6 +4,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from starlette.datastructures import MutableHeaders
+from starlette.requests import Request
+from starlette.responses import Response
 
 from app.api.v1.routes import router
 from app.core.config import ON_RENDER, custody_key, frontend_origins, jwt_key, sizes
@@ -12,6 +15,7 @@ from app.database.session import engine
 from app.services.blockchain.registry import Registry
 from app.services.storage.pinata import Pinata
 from app.services.storage.filebase import Filebase
+from app.services.security.auth import COOKIE, COOKIE_OPTIONS
 
 app = FastAPI(title="Secure File Registry", version="1.0")
 app.include_router(router)
@@ -54,14 +58,51 @@ class RequestBoundary:
             await JSONResponse({"detail": "Service unavailable"}, 503)(scope, receive, send)
 
 
+class BrowserBoundary:
+    """Require a non-simple header and trusted write origin before parsing bodies."""
+
+    def __init__(self, app, origins):
+        self.app = app
+        self.origins = origins
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not scope["path"].startswith("/api/"):
+            return await self.app(scope, receive, send)
+        request = Request(scope)
+        headers = request.headers
+        cookie = COOKIE in request.cookies and "authorization" not in headers
+        web = headers.get("x-secureshare-client") == "web"
+        origin = headers.get("origin")
+        write = request.method not in ("GET", "HEAD", "OPTIONS")
+        if ((cookie and not web) or (web and write and not origin)
+                or (origin is not None and origin not in self.origins)):
+            return await JSONResponse({"detail": "Untrusted browser request"}, 403)(scope, receive, send)
+
+        async def private_send(message):
+            if message["type"] == "http.response.start":
+                outgoing = MutableHeaders(scope=message)
+                outgoing["Cache-Control"] = "no-store"
+                if cookie and message["status"] == 401 and scope["path"] != "/api/v1/auth/login":
+                    expired = Response()
+                    expired.delete_cookie(COOKIE, **COOKIE_OPTIONS)
+                    outgoing.append("Set-Cookie", expired.headers["Set-Cookie"])
+            await send(message)
+
+        await self.app(scope, receive, private_send)
+
+
 app.add_middleware(RequestBoundary)
 if ON_RENDER:
     app.add_middleware(DemoLimits)
-if origins := frontend_origins():
-    app.add_middleware(CORSMiddleware, allow_origins=origins,
-                       allow_methods=["GET", "POST", "PATCH", "DELETE"],
-                       allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
-                       expose_headers=["Content-Disposition"])
+origins = frontend_origins()
+if not ON_RENDER:
+    # Vite dev, Vite preview and the local API's interactive Swagger UI.
+    origins.extend(f"http://{host}:{port}" for host in ("127.0.0.1", "localhost") for port in (5173, 4173, 8000))
+app.add_middleware(BrowserBoundary, origins=origins)
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True,
+                   allow_methods=["GET", "POST", "PATCH", "DELETE"],
+                   allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-SecureShare-Client"],
+                   expose_headers=["Content-Disposition", "X-Session-Expires"])
 
 
 @app.exception_handler(RequestValidationError)

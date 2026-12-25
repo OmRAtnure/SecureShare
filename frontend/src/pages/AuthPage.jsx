@@ -6,7 +6,7 @@ import { request } from '../services/api'
 import { Pending } from '../components/Loading'
 
 export default function AuthPage({ register }) {
-  const { login, notice } = useSession()
+  const { login, notice, retryLogout, logout } = useSession()
   const navigate = useNavigate()
   const location = useLocation()
   const [error, setError] = useState('')
@@ -32,6 +32,7 @@ export default function AuthPage({ register }) {
     <div className="flex items-center gap-2 font-semibold text-[#245c45]"><ShieldCheck /> SecureShare</div>
     <h1>{register ? 'Create an account' : 'Sign in'}</h1>
     {notice && <p role="status">{notice}</p>}
+    {retryLogout && <button className="secondary" onClick={logout}>Retry sign out</button>}
     {!register && location.state?.registered && <p role="status">Account created. Sign in to continue.</p>}
     <form className="space-y-4" onSubmit={submit}>
       <label>Username<input name="username" autoComplete="username" required pattern={register ? '[a-zA-Z0-9_.\\-]{3,64}' : undefined} /></label>

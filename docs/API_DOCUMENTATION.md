@@ -2,15 +2,15 @@
 
 The [Render demo profile](RENDER.md) restricts cross-origin browser requests to configured origins. It returns 403 for disabled registration or upload, and 429 with `Retry-After` when demo capacity or a rate limit is reached. Local Vite proxy requests do not require a CORS origin entry.
 
-Base URL `http://127.0.0.1:8000`. [Swagger UI](http://127.0.0.1:8000/docs) lists request and response schemas. Usernames are case-insensitive, 3–64 characters. Passwords are 12–128 characters. Login uses OAuth2 form fields `username` and `password`. Other `/api/v1` endpoints require a bearer JWT, except registration. The authenticated subject supplies the acting identity.
+Base URL `http://127.0.0.1:8000`. [Swagger UI](http://127.0.0.1:8000/docs) lists request and response schemas. Usernames are case-insensitive, 3–64 characters. Passwords are 12–128 characters. Login uses OAuth2 form fields `username` and `password`. Other `/api/v1` endpoints accept a bearer JWT or the session cookie, except registration. Browser calls include credentials and `X-SecureShare-Client: web` on every request. Browser writes require an exact trusted Origin. An explicit Authorization header takes priority. The authenticated subject supplies the acting identity.
 
 | Method and path | Result |
 |---|---|
 | GET /health, GET /ready | Liveness and dependency checks. Readiness returns 503 when a required dependency is unavailable. The selected Hardhat or Sepolia registry is reported as `blockchain_registry`. |
 | POST /api/v1/auth/register | JSON fields `username`, `password`. Returns public user identity, 201. |
-| POST /api/v1/auth/login | URL-encoded credentials. Returns `access_token` and `token_type`. |
-| POST /api/v1/auth/logout | Bearer token, empty body. Returns 204 with an empty body after committing revocation. Reusing that token returns 401. |
-| GET /api/v1/auth/me | Current public user identity and recipient UUID. |
+| POST /api/v1/auth/login | URL-encoded credentials. Browser mode sets an HttpOnly cookie and returns 204 with no body. Other clients receive 200 with `access_token` and `token_type`. |
+| POST /api/v1/auth/logout | Cookie or bearer token, empty body. Cookie logout also clears the cookie. Returns 204 with an empty body after committing revocation. Reusing that token returns 401. |
+| GET /api/v1/auth/me | Current public user identity and recipient UUID. `X-Session-Expires` gives the original expiry in Unix seconds. |
 | POST /api/v1/files/upload | Multipart field `file`. Optional UUID header `Idempotency-Key`. Returns the completed file, 201. |
 | GET /api/v1/files | Owned files and completed files shared with the requester. Optional `limit` and `offset`. |
 | GET /api/v1/files/{id} | Accessible metadata and upload status. |

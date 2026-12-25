@@ -74,11 +74,11 @@ Open [SecureShare](http://127.0.0.1:5173). The Vite server forwards `/api` to Fa
 
 ## Frontend integration
 
-SecureShare keeps the access JWT in each tab's `sessionStorage`. A new tab can obtain the same session from another open SecureShare tab on the same origin and browser profile via `BroadcastChannel`. Refreshes and new tabs keep the requested protected URL and check `auth/me` before showing the workspace. If the server is temporarily unavailable, choose **Retry** or **Sign out**. Use separate browser profiles for different accounts.
+SecureShare uses a Secure, HttpOnly cookie for the original 30-minute session. A normal browser profile can reopen the workspace after refresh, tab closure or browser restart until expiry. Closing a tab does not sign you out. Use **Sign out** before leaving a shared device. Private browsing and clearing site data can end persistence earlier.
 
-Signing out clears the shared session across listening tabs and requests server revocation once. The UI warns if the server cannot confirm revocation. Expiry and authenticated HTTP 401 responses also clear the shared session. Without messaging, each tab falls back to its own session. Without storage, a refresh needs another responsive tab or a new sign-in. See [Browser session](docs/SECURITY.md#browser-session) for limitations and XSS exposure.
+The workspace checks `/api/v1/auth/me` before displaying private content and keeps the requested URL. Temporary failures offer **Retry** or **Sign out**. Listening tabs synchronize sign-out. If server revocation fails, reconnect and choose **Retry sign out**. See [Browser session](docs/SECURITY.md#browser-session).
 
-The workspace uses a relative API URL by default. For an installation serving the API at another path, set the **public** `VITE_API_BASE_URL` (including `/api/v1`) before building. Serve production assets and proxy the API on the same origin. All service credentials belong in the ignored backend environment. The authenticated upload configuration supplies the byte limit from `MAX_UPLOAD_SIZE_MB`.
+Keep the public `VITE_API_BASE_URL` unset or set it to `/api/v1` for Vite and Vercel. Vite proxies to the local API. For hosting, configure [Render and Vercel](docs/RENDER.md) together. All service credentials belong in the ignored backend environment. The authenticated upload configuration supplies the byte limit from `MAX_UPLOAD_SIZE_MB`.
 
 The dashboard reads every page of visible file metadata. Select **My Files** or **Total Storage** to open your files. Total Storage counts the logical size of your files before replication and excludes deleted records. Select **Shared With Me** to see incoming files, the owner's username in **Shared By**, and your access level. Both lists support filename search and extension filters. Searching and filtering by owner username is planned for a future release.
 

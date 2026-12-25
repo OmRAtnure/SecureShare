@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 
 import jwt
 from argon2 import PasswordHasher, Type
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request, Response
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
@@ -13,14 +13,28 @@ from app.database.session import session
 from app.models.tables import RevokedToken, User
 
 passwords = PasswordHasher(type=Type.ID)
-oauth = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
+oauth = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
+COOKIE = "__Secure-secureshare"
+COOKIE_OPTIONS = dict(path="/api/v1", secure=True, httponly=True, samesite="strict")
 
 
-def issue(user_id):
+def credential(request: Request, bearer: str | None = Depends(oauth)):
+    # An explicit, invalid Authorization header must never fall back to a cookie.
+    token = bearer if "authorization" in request.headers else request.cookies.get(COOKIE)
+    if not token:
+        raise unauthorized()
+    return token
+
+
+def issue(user_id, response: Response | None = None):
     now = datetime.now(UTC)
-    return jwt.encode({"sub": str(user_id), "jti": str(uuid4()), "iat": now, "exp": now + timedelta(
-        minutes=number("ACCESS_TOKEN_EXPIRE_MINUTES", 30, 1440)), "iss": "be-files", "aud": "be-files-api"},
-        jwt_key(), algorithm="HS256")
+    ttl = number("ACCESS_TOKEN_EXPIRE_MINUTES", 30, 1440) * 60
+    token = jwt.encode({"sub": str(user_id), "jti": str(uuid4()), "iat": now,
+                        "exp": now + timedelta(seconds=ttl), "iss": "be-files", "aud": "be-files-api"},
+                       jwt_key(), algorithm="HS256")
+    if response is not None:
+        response.set_cookie(COOKIE, token, max_age=ttl, **COOKIE_OPTIONS)
+    return token
 
 
 @dataclass(frozen=True)
@@ -34,7 +48,7 @@ def unauthorized():
     return HTTPException(401, "Invalid credentials", headers={"WWW-Authenticate": "Bearer"})
 
 
-def current_access(token: str = Depends(oauth), db: Session = Depends(session)):
+def current_access(token: str = Depends(credential), db: Session = Depends(session)):
     try:
         claims = jwt.decode(token, jwt_key(), algorithms=["HS256"], issuer="be-files", audience="be-files-api",
                             options={"require": ["exp", "iat", "sub", "iss", "aud", "jti"]})

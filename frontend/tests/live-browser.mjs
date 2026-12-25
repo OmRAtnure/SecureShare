@@ -9,7 +9,8 @@ const origin = 'http://127.0.0.1:5173'
 const browser = await chromium.launch({ channel: 'msedge', headless: true })
 const previews = process.argv.includes('--previews')
 const filename = 'browser-' + randomUUID() + (previews ? '.pdf' : '.bin')
-const payload = previews ? await makePdf(browser) : Buffer.alloc(5 * 1048576 + 1024, 83)
+const size = process.argv.includes('--large') ? 25 * 1048576 : 5 * 1048576 + 1024
+const payload = previews ? await makePdf(browser) : Buffer.alloc(size, 83)
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
 let step = 'registration'
 let owner, recipient, fileId, deleted = false
@@ -29,7 +30,12 @@ async function account() {
   await page.getByLabel('Password').fill(password)
   const login = page.waitForResponse(r => r.url().endsWith('/auth/login'))
   await page.getByRole('button', { name: 'Sign in' }).click()
-  const token = (await (await login).json()).access_token
+  const reply = await login
+  assert.equal(reply.status(), 204)
+  // Only the test driver can inspect the HttpOnly token for API replay checks.
+  const cookie = (await page.context().cookies()).find(c => c.name === '__Secure-secureshare')
+  assert.ok(cookie?.httpOnly && cookie.secure && cookie.sameSite === 'Strict')
+  const token = cookie.value
   await page.getByText('No uploads yet.').waitFor()
   return { page, username, token }
 }
@@ -64,7 +70,12 @@ try {
     page.waitForResponse(r => r.url().endsWith('/files/upload'), { timeout: 600000 }),
     page.getByRole('button', { name: 'Upload file', exact: true }).click(),
   ])
-  const body = await reply.json()
+  // Edge can evict the response body from its inspector cache on large requests.
+  // Verify the persisted record through the authenticated API in that case.
+  const body = process.argv.includes('--large') && reply.ok()
+    ? (await (await api(owner, '/files')).json()).find(row => row.name === filename)
+    : await reply.json()
+  assert.ok(body, 'The uploaded file must appear in the owner listing')
   fileId = body.id || body.detail?.file_id
   console.log('Upload response:', reply.status(), body.status || 'incomplete')
   assert.equal(body.status, 'COMPLETED', 'Backend did not confirm upload')
@@ -73,7 +84,8 @@ try {
   await page.getByRole('link', { name: 'My Files', exact: true }).click()
   await page.getByRole('link', { name: filename, exact: true }).click()
   step = 'replica and chain details'
-  const pins = previews ? 2 : 4
+  // The stored ciphertext includes a 16-byte tag, even on an exact chunk boundary.
+  const pins = Math.ceil((payload.length + 16) / (5 * 1048576)) * 2
   await page.getByText(pins + ' confirmed replicas · Target 2 per chunk').waitFor()
   await page.getByText('Transaction details').click()
   await page.getByText('Transaction hash', { exact: true }).waitFor()

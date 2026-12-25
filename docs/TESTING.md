@@ -1,5 +1,11 @@
 # Tests and measured results
 
+## Persistent browser sessions
+
+Run Vite at `http://127.0.0.1:5173` with FastAPI on port 8000 and an isolated test database with registration enabled. Use the default 30-minute session and 5 MiB chunks. Run `node --test frontend/tests/tab-discovery.mjs` for Edge refresh, independent tabs, closing all tabs, persistent profile restart, CSRF and logout replay. This creates a disposable account and removes its temporary browser profile. There is no API interception.
+
+With test storage and registry services available, run `node frontend/tests/live-browser.mjs --large` for a 25 MiB file and `npm.cmd --prefix frontend run test:previews` for preview and permission checks. These create accounts and exercise real writes on the configured stack. Keep production credentials out of test environments. The API suite includes cookie attributes, invalid and expired credentials, bearer compatibility, CSRF and CORS in `backend/tests/test_browser_auth.py`.
+
 ## Responsive workspace · 19 December 2026
 
 Run from the repository root with the project dependencies, Microsoft Edge and the project Python 3.12 environment. Leave live-test switches unset. Use the default relative API base in the frontend for intercepted tests.

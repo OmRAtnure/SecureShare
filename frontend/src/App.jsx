@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
-import { request, revokeSession, setToken, watchSession } from './services/api'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { cancelRequests, request } from './services/api'
 import { Session } from './services/session'
-import { useResource } from './services/useResource'
 import ResourceState from './components/ResourceState'
 import { Pending } from './components/Loading'
 import DashboardLayout from './layouts/DashboardLayout'
@@ -14,76 +13,149 @@ import AuthPage from './pages/AuthPage'
 import FileDetails from './pages/FileDetails'
 import FilePreview from './pages/FilePreview'
 
-function ProtectedWorkspace({ logout }) {
-  const identity = useResource('/auth/me')
-  if (identity.data) return <Session.Provider value={{ user: identity.data, logout }}>
-    <DashboardLayout />
-  </Session.Provider>
-  return <main className="grid min-h-screen place-items-center p-4">
-    <div className="space-y-3">
-      <ResourceState resource={identity} message="Checking your session…" />
-      {identity.error && <button className="secondary" onClick={logout}>Sign out</button>}
-    </div>
-  </main>
+// A non-secret flag prevents automatic sign-in if logout could not reach FastAPI.
+// Only the server can remove the HttpOnly credential.
+const pendingKey = '__Host-secureshare-signout'
+function pendingLogout() {
+  try { return document.cookie.split('; ').includes(pendingKey + '=1') }
+  catch { return false }
 }
+function markLogout(pending) {
+  try { document.cookie = pendingKey + '=1; Path=/; Secure; SameSite=Strict; Max-Age=' + (pending ? 86400 : 0) }
+  catch { /* Cookies may be blocked by browser policy. */ }
+}
+const warning = 'The server did not confirm token revocation. Retry sign out before leaving this device.'
 
 export default function App() {
-  const [session, setSession] = useState()
-  const [notice, setNotice] = useState('')
-  const [leaving, setLeaving] = useState(false)
-  const location = useLocation()
-  const end = useCallback((message) => {
-    setToken('')
-    setSession(null)
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
+  const channel = useRef(null)
+  const authenticated = useRef(false)
+  const signingIn = useRef(false)
+  const [notice, setNotice] = useState(() => pendingLogout() ? warning : '')
+  const [phase, setPhase] = useState(() => pendingLogout() ? 'guest' : 'check')
+  const [identity, setIdentity] = useState(null)
+  const [attempt, setAttempt] = useState(0)
+  const current = identity?.path === pathname && identity.attempt === attempt ? identity : null
+  const user = current?.user
+
+  const end = useCallback((message, notify = true) => {
+    authenticated.current = false
+    signingIn.current = false
+    cancelRequests()
+    setIdentity(null)
+    setPhase('guest')
     setNotice(message)
+    if (notify) channel.current?.postMessage('logout')
   }, [])
+
+  const retry = useCallback(() => {
+    setAttempt(n => n + 1)
+    setPhase('check')
+  }, [])
+
   useEffect(() => {
-    const stop = watchSession(next => {
-      setSession(next)
-      setNotice('')
-    })
+    // Remove the old tab credential once. Never migrate it to a cookie in JS.
+    try { sessionStorage.removeItem('secureshare.access_token') } catch { /* blocked storage */ }
     const expired = () => end('Your session has ended. Sign in again.')
     window.addEventListener('session-ended', expired)
-    return () => { stop?.(); window.removeEventListener('session-ended', expired) }
-  }, [end])
+    try {
+      channel.current = new BroadcastChannel('secureshare.session')
+      channel.current.onmessage = ({ data }) => {
+        if (data === 'logout') end('', false)
+        if (data === 'login') { cancelRequests(); setNotice(''); retry() }
+      }
+    } catch { /* Revalidate on focus and navigation without cross-tab messaging. */ }
+    return () => {
+      channel.current?.close()
+      channel.current = null
+      window.removeEventListener('session-ended', expired)
+    }
+  }, [end, retry])
+
+  // Gate the initial URL and every protected navigation on the server's identity.
   useEffect(() => {
-    if (!session) return
-    const timeout = setTimeout(() => end('Your session has expired.'), Math.max(0, session.expires - Date.now()))
-    const check = () => { request('/auth/me').catch(() => {}) }
+    if (phase !== 'check') return
+    const controller = new AbortController()
+    const { signal } = controller
+    request('/auth/me', { signal }).then(user => {
+      if (signal.aborted) return
+      authenticated.current = true
+      if (signingIn.current) channel.current?.postMessage('login')
+      signingIn.current = false
+      setIdentity({ path: pathname, attempt, user })
+    }).catch(error => {
+      if (signal.aborted) return
+      if (error.status === 401) {
+        const message = signingIn.current ? 'Session unavailable. Allow cookies for this site and sign in again.'
+          : authenticated.current ? 'Your session has ended. Sign in again.' : ''
+        end(message, authenticated.current)
+      }
+      else setIdentity({ path: pathname, attempt, error: error.message })
+    })
+    return () => controller.abort()
+  }, [phase, pathname, attempt, end])
+
+  useEffect(() => {
+    if (!user) return
+    const timeout = setTimeout(() => end('Your session has expired.'), Math.max(0, user.expires - Date.now()))
+    const controller = new AbortController()
+    const { signal } = controller
+    function check() {
+      if (pendingLogout()) return end('', false)
+      request('/auth/me', { signal }).then(next => {
+        if (!signal.aborted && (next.id !== user.id || next.expires !== user.expires)) retry()
+      }).catch(error => {
+        if (!signal.aborted && error.status === 401) end('Your session has ended. Sign in again.')
+      })
+    }
     window.addEventListener('focus', check)
-    return () => { clearTimeout(timeout); window.removeEventListener('focus', check) }
-  }, [session, end])
+    window.addEventListener('pageshow', check)
+    return () => {
+      clearTimeout(timeout)
+      controller.abort()
+      window.removeEventListener('focus', check)
+      window.removeEventListener('pageshow', check)
+    }
+  }, [user, end, retry])
+
   async function login(username, password) {
-    const reply = await request('/auth/login', { method: 'POST', data: new URLSearchParams({ username, password }) })
-    const next = setToken(reply.access_token)
-    if (!next) throw new Error('Invalid or expired session. Sign in again.')
-    setSession(next)
+    await request('/auth/login', { method: 'POST', data: new URLSearchParams({ username, password }) })
+    markLogout(false)
     setNotice('')
+    signingIn.current = true
+    navigate('/', { replace: true })
+    retry()
   }
   async function logout() {
-    setLeaving(true)
-    setSession(null)
+    markLogout(true)
+    end('')
+    setPhase('leaving')
     try {
-      await revokeSession()
+      await request('/auth/logout', { method: 'POST' })
+      markLogout(false)
       setNotice('Signed out. The server revoked this session.')
     } catch (error) {
-      setNotice(error.status === 401 ? 'This session has already ended.' :
-        'Signed out on this device. The server did not confirm token revocation.')
-    } finally { setLeaving(false) }
+      if (error.status === 401) markLogout(false)
+      setNotice(error.status === 401 ? 'This session has already ended.' : warning)
+    } finally { setPhase('guest') }
   }
-  if (session === undefined || leaving) return <main className="grid min-h-screen place-items-center">
-    <Pending>{leaving ? 'Signing out…' : 'Checking your session…'}</Pending>
+  if (phase !== 'guest' && !user) return <main className="grid min-h-screen place-items-center p-4">
+    {phase === 'leaving' ? <Pending>Signing out…</Pending> : <div className="space-y-3">
+      <ResourceState resource={{ loading: !current, error: current?.error, reload: retry }} message="Checking your session…" />
+      {current?.error && <button className="secondary" onClick={logout}>Sign out</button>}
+    </div>}
   </main>
-  return <Session.Provider value={{ login, notice }}>
+  return <Session.Provider value={{ user, login, logout, notice, retryLogout: notice === warning }}>
     <Routes>
       {['login', 'register'].map(path => <Route key={path} path={'/' + path}
-        element={session ? <Navigate to="/" replace /> : <AuthPage key={path} register={path === 'register'} />} />)}
-      <Route element={session ? <ProtectedWorkspace key={session.id + location.pathname} logout={logout} /> : <Navigate to="/login" replace />}>
+        element={user ? <Navigate to="/" replace /> : <AuthPage key={path} register={path === 'register'} />} />)}
+      <Route element={user ? <DashboardLayout /> : <Navigate to="/login" replace />}>
         <Route index element={<Dashboard />} />
         <Route path="my-files" element={<MyFiles />} />
         <Route path="shared-files" element={<MyFiles key="shared" shared />} />
-        <Route path="files/:id" element={<FileDetails key={location.pathname} />} />
-        <Route path="files/:id/preview" element={<FilePreview key={location.pathname} />} />
+        <Route path="files/:id" element={<FileDetails key={pathname} />} />
+        <Route path="files/:id/preview" element={<FilePreview key={pathname} />} />
         <Route path="integrity-logs" element={<IntegrityLogs />} />
         <Route path="upload" element={<UploadFile />} />
       </Route>
