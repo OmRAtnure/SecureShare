@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
-import { request, restoreSession, revokeSession, setToken } from './services/api'
+import { request, revokeSession, setToken, watchSession } from './services/api'
 import { Session } from './services/session'
 import { useResource } from './services/useResource'
 import ResourceState from './components/ResourceState'
@@ -13,8 +13,6 @@ import UploadFile from './pages/UploadFile'
 import AuthPage from './pages/AuthPage'
 import FileDetails from './pages/FileDetails'
 import FilePreview from './pages/FilePreview'
-
-const initialExpiry = restoreSession()
 
 function ProtectedWorkspace({ logout }) {
   const identity = useResource('/auth/me')
@@ -30,37 +28,41 @@ function ProtectedWorkspace({ logout }) {
 }
 
 export default function App() {
-  const [expires, setExpires] = useState(initialExpiry)
+  const [session, setSession] = useState()
   const [notice, setNotice] = useState('')
   const [leaving, setLeaving] = useState(false)
   const location = useLocation()
   const end = useCallback((message) => {
     setToken('')
-    setExpires(0)
+    setSession(null)
     setNotice(message)
   }, [])
   useEffect(() => {
+    const stop = watchSession(next => {
+      setSession(next)
+      setNotice('')
+    })
     const expired = () => end('Your session has ended. Sign in again.')
     window.addEventListener('session-ended', expired)
-    return () => window.removeEventListener('session-ended', expired)
+    return () => { stop?.(); window.removeEventListener('session-ended', expired) }
   }, [end])
   useEffect(() => {
-    if (!expires) return
-    const timeout = setTimeout(() => end('Your session has expired.'), Math.max(0, expires - Date.now()))
+    if (!session) return
+    const timeout = setTimeout(() => end('Your session has expired.'), Math.max(0, session.expires - Date.now()))
     const check = () => { request('/auth/me').catch(() => {}) }
     window.addEventListener('focus', check)
     return () => { clearTimeout(timeout); window.removeEventListener('focus', check) }
-  }, [expires, end])
+  }, [session, end])
   async function login(username, password) {
     const reply = await request('/auth/login', { method: 'POST', data: new URLSearchParams({ username, password }) })
-    const deadline = setToken(reply.access_token)
-    if (!deadline) throw new Error('Invalid or expired session. Sign in again.')
-    setExpires(deadline)
+    const next = setToken(reply.access_token)
+    if (!next) throw new Error('Invalid or expired session. Sign in again.')
+    setSession(next)
     setNotice('')
   }
   async function logout() {
     setLeaving(true)
-    setExpires(0)
+    setSession(null)
     try {
       await revokeSession()
       setNotice('Signed out. The server revoked this session.')
@@ -69,12 +71,14 @@ export default function App() {
         'Signed out on this device. The server did not confirm token revocation.')
     } finally { setLeaving(false) }
   }
-  if (leaving) return <main className="grid min-h-screen place-items-center"><Pending>Signing out…</Pending></main>
+  if (session === undefined || leaving) return <main className="grid min-h-screen place-items-center">
+    <Pending>{leaving ? 'Signing out…' : 'Checking your session…'}</Pending>
+  </main>
   return <Session.Provider value={{ login, notice }}>
     <Routes>
       {['login', 'register'].map(path => <Route key={path} path={'/' + path}
-        element={expires ? <Navigate to="/" replace /> : <AuthPage key={path} register={path === 'register'} />} />)}
-      <Route element={expires ? <ProtectedWorkspace key={location.pathname} logout={logout} /> : <Navigate to="/login" replace />}>
+        element={session ? <Navigate to="/" replace /> : <AuthPage key={path} register={path === 'register'} />} />)}
+      <Route element={session ? <ProtectedWorkspace key={session.id + location.pathname} logout={logout} /> : <Navigate to="/login" replace />}>
         <Route index element={<Dashboard />} />
         <Route path="my-files" element={<MyFiles />} />
         <Route path="shared-files" element={<MyFiles key="shared" shared />} />

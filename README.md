@@ -74,9 +74,9 @@ Open [SecureShare](http://127.0.0.1:5173). The Vite server forwards `/api` to Fa
 
 ## Frontend integration
 
-After sign-in, SecureShare keeps the access JWT in the tab's `sessionStorage`. Refreshing a protected page keeps its URL and checks `auth/me` before showing the workspace. If the server is temporarily unavailable, choose **Retry** or **Sign out**. When storage is blocked, sign-in still works for the current page and a refresh requires signing in again.
+SecureShare keeps the access JWT in each tab's `sessionStorage`. A new tab can obtain the same session from another open SecureShare tab on the same origin and browser profile via `BroadcastChannel`. Refreshes and new tabs keep the requested protected URL and check `auth/me` before showing the workspace. If the server is temporarily unavailable, choose **Retry** or **Sign out**. Use separate browser profiles for different accounts.
 
-Signing out clears the client session and requests server revocation. The UI warns if the server cannot confirm revocation. Expiry and authenticated HTTP 401 responses also clear the session. A script injected through XSS can read and steal the saved token. See [Browser session](docs/SECURITY.md#browser-session) for the trade-off.
+Signing out clears the shared session across listening tabs and requests server revocation once. The UI warns if the server cannot confirm revocation. Expiry and authenticated HTTP 401 responses also clear the shared session. Without messaging, each tab falls back to its own session. Without storage, a refresh needs another responsive tab or a new sign-in. See [Browser session](docs/SECURITY.md#browser-session) for limitations and XSS exposure.
 
 The workspace uses a relative API URL by default. For an installation serving the API at another path, set the **public** `VITE_API_BASE_URL` (including `/api/v1`) before building. Serve production assets and proxy the API on the same origin. All service credentials belong in the ignored backend environment. The authenticated upload configuration supplies the byte limit from `MAX_UPLOAD_SIZE_MB`.
 

@@ -6,34 +6,79 @@ export const transferTimeout = 15 * 60 * 1000
 const tokenKey = 'secureshare.access_token'
 let token = ''
 let lifetime = new AbortController()
+let channel
+let current = null
 
-// Only use exp for the local timer. FastAPI validates the JWT and supplies the identity.
-function expiry(value) {
+// These claims only scope tab messages and timers. FastAPI still validates the JWT.
+function sessionInfo(value) {
   try {
-    if (!/^[\w-]+\.[\w-]+\.[\w-]+$/.test(value)) return 0
+    if (typeof value !== 'string' || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(value)) return null
     const payload = value.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
-    const { exp } = JSON.parse(atob(payload))
-    return Number.isFinite(exp) && exp * 1000 > Date.now() ? exp * 1000 : 0
-  } catch { return 0 }
+    const { exp, jti } = JSON.parse(atob(payload))
+    if (typeof jti !== 'string' || !jti || !Number.isFinite(exp) || exp * 1000 <= Date.now()) return null
+    return { id: jti, expires: exp * 1000 }
+  } catch { return null }
 }
 
-export function setToken(value) {
-  const expires = expiry(value)
+export function setToken(value, publish = true) {
+  const previous = current
+  current = sessionInfo(value)
   lifetime.abort()
   lifetime = new AbortController()
-  token = expires ? value : ''
+  token = current ? value : ''
   try {
     if (token) window.sessionStorage.setItem(tokenKey, token)
     else window.sessionStorage.removeItem(tokenKey)
   } catch { /* Storage blocked or full. Keep this page usable in memory. */ }
-  return expires
+  if (publish && channel) {
+    if (current) channel.postMessage({ type: 'login', token })
+    else if (previous) channel.postMessage({ type: 'end', id: previous.id })
+  }
+  return current
 }
 
-export function restoreSession() {
-  let stored
-  try { stored = window.sessionStorage.getItem(tokenKey) }
-  catch { return 0 }
-  return stored === null ? 0 : setToken(stored)
+export function watchSession(onChange) {
+  if (!current) {
+    try {
+      const stored = window.sessionStorage.getItem(tokenKey)
+      if (stored !== null) setToken(stored, false)
+    } catch { /* A live tab can still supply a memory-only session. */ }
+  }
+  try { channel = new BroadcastChannel('secureshare.session') }
+  catch {
+    onChange(current)
+    return
+  }
+
+  // Only accept a reply to this tab's outstanding request. Never echo peer updates.
+  let pending = null
+  let timer
+  function finish(session) {
+    clearTimeout(timer)
+    pending = null
+    onChange(session)
+  }
+  channel.onmessage = ({ data }) => {
+    if (data?.type === 'request' && current?.expires > Date.now()) {
+      channel.postMessage({ type: 'reply', request: data.request, token })
+    } else if (data?.type === 'end') {
+      if (current?.id === data.id) finish(setToken('', false))
+      else if (pending) finish(null)
+    } else if (data?.type === 'login' || (data?.type === 'reply' && pending && data.request === pending)) {
+      if (data.token !== token && sessionInfo(data.token)) finish(setToken(data.token, false))
+    }
+  }
+  if (current) finish(current)
+  else {
+    pending = crypto.getRandomValues(new Uint32Array(4)).join('-')
+    channel.postMessage({ type: 'request', request: pending })
+    timer = setTimeout(() => finish(null), 500)
+  }
+  return () => {
+    clearTimeout(timer)
+    channel.close()
+    channel = undefined
+  }
 }
 
 export function revokeSession() {

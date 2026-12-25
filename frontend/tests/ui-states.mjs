@@ -12,6 +12,118 @@ after(async () => { await browser?.close() })
 const tokenKey = 'secureshare.access_token'
 const stored = page => page.evaluate(key => Boolean(sessionStorage.getItem(key)), tokenKey)
 
+test('a tab already on login adopts a new session and ends it when the other tab expires', async t => {
+  let waiting
+  const page = await fixture(browser, t, async () => false, 390, async first => {
+    waiting = await first.context().newPage()
+    waiting.setDefaultTimeout(7000)
+    await waiting.goto(origin + '/login')
+    await waiting.getByLabel('Password').waitFor()
+    await first.clock.install()
+  })
+  await page.getByText('No uploads yet.').waitFor()
+  await waiting.getByText('No uploads yet.').waitFor()
+  assert.equal(await stored(waiting), true)
+  await page.clock.fastForward(601000)
+  await waiting.getByLabel('Password').waitFor()
+  assert.equal(await stored(waiting), false)
+})
+
+test('without BroadcastChannel a tab can still sign in, refresh and sign out', async t => {
+  const page = await fixture(browser, t, async () => false, 1366, p => p.addInitScript(() => {
+    Object.defineProperty(window, 'BroadcastChannel', { value: undefined })
+  }))
+  await page.getByText('No uploads yet.').waitFor()
+  await page.reload()
+  await page.getByText('No uploads yet.').waitFor()
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await page.getByLabel('Password').waitFor()
+  assert.equal(await stored(page), false)
+})
+
+test('independent tabs validate the same session, retain deep links and sign out together', async t => {
+  const validation = Promise.withResolvers()
+  const logout = Promise.withResolvers()
+  let second, validations = 0, logouts = 0
+  const first = await fixture(browser, t, async (route, path) => {
+    if (path === '/auth/me' && route.request().frame().page() === second) {
+      validations++
+      await validation.promise
+    }
+    if (path !== '/auth/logout') return false
+    logouts++
+    await logout.promise
+    await route.fulfill({ status: 204 })
+    return true
+  }, 1366)
+  await first.getByText('No uploads yet.').waitFor()
+  second = await first.context().newPage()
+  second.setDefaultTimeout(7000)
+  await second.addInitScript(() => {
+    window.sawLogin = false
+    new MutationObserver(() => {
+      if (document.querySelector('input[type=password]')) window.sawLogin = true
+    }).observe(document, { childList: true, subtree: true })
+  })
+  const url = origin + '/my-files?view=list#files'
+  await second.goto(url)
+  assert.equal(await second.opener(), null)
+  await second.waitForFunction(key => !!sessionStorage.getItem(key), tokenKey)
+  await second.getByText('Checking your session…').waitFor()
+  assert.equal(await second.getByRole('navigation').count(), 0)
+  validation.resolve()
+  await second.getByLabel('Search files').waitFor()
+  assert.ok(validations > 0)
+  assert.equal(await second.evaluate(() => window.sawLogin), false)
+  assert.equal(second.url(), url)
+  await second.reload()
+  await second.getByLabel('Search files').waitFor()
+  assert.equal(second.url(), url)
+  assert.equal(await second.evaluate(() => window.sawLogin), false)
+  await second.getByRole('button', { name: 'Sign out' }).click()
+  await first.getByLabel('Password').waitFor()
+  assert.equal(await stored(first), false)
+  assert.equal(await stored(second), false)
+  logout.resolve()
+  await second.getByText('Signed out. The server revoked this session.').waitFor()
+  assert.equal(logouts, 1)
+  await first.reload()
+  await first.getByLabel('Password').waitFor()
+})
+
+for (const reason of ['failed logout', 'server rejection']) {
+  test(reason + ' clears every tab without revoking twice', async t => {
+    let reject = false, logouts = 0
+    const first = await fixture(browser, t, async (route, path) => {
+      if (path === '/auth/logout') {
+        logouts++
+        await route.abort()
+      } else if (reject && path === '/auth/me') {
+        await route.fulfill({ status: 401, json: { detail: 'Invalid credentials' } })
+      } else return false
+      return true
+    }, 1366)
+    await first.getByText('No uploads yet.').waitFor()
+    const other = await first.context().newPage()
+    other.setDefaultTimeout(7000)
+    await other.goto(origin)
+    await other.getByText('No uploads yet.').waitFor()
+    if (reason === 'failed logout') {
+      await first.getByRole('button', { name: 'Sign out' }).click()
+      await first.getByText(/did not confirm token revocation/).waitFor()
+    } else {
+      reject = true
+      await first.reload()
+    }
+    for (const page of [first, other]) {
+      await page.getByLabel('Password').waitFor()
+      assert.equal(await stored(page), false)
+      assert.equal(await page.getByRole('navigation').count(), 0)
+    }
+    assert.equal(logouts, reason === 'failed logout' ? 1 : 0)
+  })
+}
+
 test('restoration checks identity before loading private data and retries transient failures', async t => {
   const gate = Promise.withResolvers()
   let failure, lists = 0

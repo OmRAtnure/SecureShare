@@ -1,5 +1,11 @@
 # SecureShare implementation handoff
 
+## Cross-tab authentication · 25 December 2026
+
+An independent tab had empty sessionStorage and redirected to login before it could discover a session. The React workspace now requests the active JWT from listening tabs via BroadcastChannel and validates it through FastAPI before rendering private routes. Login and session-ending messages synchronize tabs without changing JWT lifetimes or the revocation endpoint. See [browser session limitations](SECURITY.md#browser-session) for the 500 ms discovery window, suspended tabs and same-origin script risks.
+
+Frontend lint and production build passed, as did four unit tests and all 20 controlled Edge tests in `frontend/tests/ui-states.mjs`. Independent tabs in one browser context retained a protected URL across refresh without a login form appearing. The suite checked an already-open login tab, expiry, authenticated 401s, logout before the revocation response, failed logout, messaging fallback and the existing restoration and file workflows. FastAPI responses were intercepted. Hosted multi-tab behavior and live revocation were not rechecked. No backend or deployment changes.
+
 ## Tab session restoration · 25 December 2026
 
 The frontend now saves the access JWT in sessionStorage and reuses the protected route's FastAPI identity check on reload. This supersedes the historical memory-only behavior below. The [security notes](SECURITY.md#browser-session) document the additional XSS exposure, storage fallback and logout behavior.
